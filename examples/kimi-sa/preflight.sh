@@ -64,10 +64,22 @@ fi
 printf '\nServing container availability\n'
 if command -v docker >/dev/null 2>&1; then
     timeout 15s docker version --format '{{.Server.Version}}' || true
-    timeout 15s docker image inspect \
-        'vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4' \
-        --format '{{.Id}}' || true
-    timeout 15s docker ps --format '{{.Image}} {{.Status}}' || true
+    sa_image='vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4'
+    if timeout 15s docker image inspect "$sa_image" --format '{{.Id}}'; then
+        printf 'Inspecting serving executable and AA files inside the image (no GPU devices)\n'
+        timeout 90s docker run --rm --network none --read-only \
+            --tmpfs /tmp:rw,size=64m --cap-drop ALL --entrypoint /bin/bash "$sa_image" -c '
+            command -v vllm python3 uv || true
+            ls -l /opt/runtime-venv/bin/vllm 2>/dev/null || true
+            python3 -c "import importlib.metadata as m; print(\"vllm version:\", m.version(\"vllm\"))"
+            for directory in /app /workspace /opt /root /usr/local; do
+                test -d "$directory" || continue
+                timeout 10s find "$directory" -maxdepth 7 -type f \
+                    \( -path "*/agentperf/run.py" -o -name "aa-rwlt*.jsonl" -o -name "*trajectory*assign*.json" \) \
+                    -printf "%s\t%p\n" 2>/dev/null || true
+            done
+        ' || true
+    fi
 else
     printf 'Docker is not on PATH.\n'
 fi
