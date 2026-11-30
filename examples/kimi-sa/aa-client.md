@@ -13,8 +13,9 @@ and original source optimization from those results.
 The operator confirmed the Hyperloom runner is alive and authorized its use.
 Run the read-only `Kimi SA runner preflight` workflow on `hyperloom-mi355x` to
 verify hardware, model snapshots, serving image and AA client/data availability.
-The workflow can be dispatched manually; adding or changing its workflow file
-on `kimi-sa` also starts the preflight. It does not load the model or run a client.
+The workflow is manual-only after its initial registration. Optional
+`prepare_image=true` stages the pinned SA image with a 20-minute pull timeout;
+it does not load the model or run a client.
 Benchmark execution requires the real AA participant client and tuning data.
 This document is a preparation plan, not a measured result.
 

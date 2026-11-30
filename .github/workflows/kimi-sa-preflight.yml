@@ -4,15 +4,16 @@
 name: Kimi SA runner preflight
 
 on:
-  push:
-    branches: [kimi-sa]
-    paths: [.github/workflows/kimi-sa-preflight.yml]
   workflow_dispatch:
     inputs:
       model_root:
         description: Host model directory
         default: /share_nfs/models
         type: string
+      prepare_image:
+        description: Pull the pinned SA image without starting the server
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -24,21 +25,39 @@ concurrency:
 jobs:
   preflight:
     runs-on: [self-hosted, hyperloom-mi355x]
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          sparse-checkout: examples/kimi-sa
       - name: Inspect hardware, models and AA prerequisites
         env:
           MODEL_ROOT: ${{ inputs.model_root || '/share_nfs/models' }}
         run: |
           set -euo pipefail
           bash examples/kimi-sa/preflight.sh 2>&1 | tee "$RUNNER_TEMP/kimi-sa-preflight.txt"
+      - name: Prepare the pinned SA serving image
+        if: inputs.prepare_image
+        env:
+          SA_IMAGE: vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4
+        run: |
+          set -euo pipefail
+          docker_root=$(docker info --format '{{.DockerRootDir}}')
+          df -h "$docker_root"
+          python3 - "$docker_root" <<'PY'
+          import shutil, sys
+          if shutil.disk_usage(sys.argv[1]).free < 200 * 1024**3:
+              raise SystemExit('Need at least 200 GiB free on Docker storage before staging this image')
+          PY
+          timeout 1200s docker pull "$SA_IMAGE" 2>&1 | tee "$RUNNER_TEMP/kimi-sa-image.txt"
+          docker image inspect "$SA_IMAGE" --format '{{.Id}} {{json .RepoDigests}}'
       - name: Save preflight evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: kimi-sa-preflight-${{ github.run_id }}
-          path: ${{ runner.temp }}/kimi-sa-preflight.txt
+          path: |
+            ${{ runner.temp }}/kimi-sa-preflight.txt
+            ${{ runner.temp }}/kimi-sa-image.txt
           if-no-files-found: warn

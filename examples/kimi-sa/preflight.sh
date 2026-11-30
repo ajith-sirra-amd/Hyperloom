@@ -25,8 +25,38 @@ df -h "$MODEL_ROOT" "${RUNNER_TEMP:-/tmp}" || true
 
 printf '\nKimi model directories and configuration files\n'
 if [[ -d "$MODEL_ROOT" ]]; then
-    timeout 45s find "$MODEL_ROOT" -maxdepth 5 \
-        \( -iname '*kimi*' -o -name config.json \) -print || true
+    timeout 45s python3 - "$MODEL_ROOT" <<'PY'
+from collections import Counter
+import json
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+models = [
+    ("moonshotai/Kimi-K3.1-Pro", "d9e99b0792a5e93b78ea9bea62a68167e36ddd9e"),
+    ("Inferact/Kimi-K3.1-Pro-DSpark-e4e6e626", "e4e6e6261e9f8b6d5f249f9627eb6b109d762d5f"),
+    ("Inferact/Kimi-K3.1-Pro-DSpark-e4e6e626-flat", "e4e6e6261e9f8b6d5f249f9627eb6b109d762d5f"),
+]
+for name, revision in models:
+    path = root / name
+    print(f'{path}: expected revision {revision}', flush=True)
+    if not (path / 'config.json').is_file():
+        print('  config.json missing')
+        continue
+    config = json.loads((path / 'config.json').read_text())
+    print('  model_type:', config.get('model_type'), 'architectures:', config.get('architectures'))
+    metadata = path / '.cache/huggingface/download'
+    revisions = Counter(p.read_text().splitlines()[0] for p in metadata.rglob('*.metadata'))
+    print('  HF download metadata revisions:', dict(revisions))
+    indexes = list(path.glob('*.safetensors.index.json'))
+    for index in indexes:
+        shards = set(json.loads(index.read_text()).get('weight_map', {}).values())
+        missing = [name for name in sorted(shards) if not (path / name).is_file()]
+        print('  index:', index.name, 'shards:', len(shards), 'missing:', missing)
+    if not indexes:
+        print('  unindexed safetensors:', len(list(path.glob('*.safetensors'))))
+    print('  Metadata and file presence do not replace content hash validation.')
+PY
 else
     printf 'Model directory is absent: %s\n' "$MODEL_ROOT"
 fi
@@ -52,6 +82,13 @@ for search_root in "${search_roots[@]}"; do
         \( -type f \( -path '*/agentperf/run.py' -o -name 'aa-rwlt*.jsonl' -o -name '*trajectory*assign*.json' \) \
         -printf '%s\t%p\n' \) 2>/dev/null || true
 done
+if [[ -d "$MODEL_ROOT" ]]; then
+    printf 'Searching code directories inside the model share (depth <= 8, time <= 60s)\n'
+    timeout 60s find "$MODEL_ROOT" -maxdepth 8 \
+        \( -type d \( -name .git -o -name .cache -o -name .venv -o -name node_modules -o -name blobs \) -prune \) -o \
+        \( -type f \( -path '*/agentperf/run.py' -o -name 'aa-rwlt*.jsonl' -o -name '*trajectory*assign*.json' \) \
+        -printf '%s\t%p\n' \) 2>/dev/null || true
+fi
 
 printf '\nClient tooling\n'
 for tool in python3 uv cargo gh; do
