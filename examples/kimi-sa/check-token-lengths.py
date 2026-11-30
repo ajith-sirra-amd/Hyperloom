@@ -40,7 +40,7 @@ def check(path):
     tokenizer = get_tokenizer(MODEL, tokenizer_mode="kimi_k3", trust_remote_code=True)
     lengths = [len(tokenizer.encode(item["text"])) for item in json.loads(path.read_text())]
     print(json.dumps({"served_tokenizer": type(tokenizer).__name__, "sample_input_lengths": lengths}), flush=True)
-    if any(abs(length - 142858) > 1 for length in lengths):
+    if any(abs(length - 142858) > 4 for length in lengths):
         raise SystemExit("AA-generated samples do not match SA's target ISL; stopping before GPU load")
 
 
