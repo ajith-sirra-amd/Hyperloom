@@ -44,7 +44,7 @@ printf '%s\n' "$client_revision" > "$work_dir/results/client-commit.txt"
 cp "$scripts/reference.sh" "$scripts/aiperf-synthetic.sh" "$work_dir/results/"
 
 mounts=(
-    --mount "type=bind,src=$MODEL_ROOT,dst=/data/models,readonly"
+    --mount "type=bind,src=$MODEL_ROOT/moonshotai/Kimi-K3.1-Pro,dst=/data/models/moonshotai/Kimi-K3.1-Pro,readonly"
     --mount "type=bind,src=$MODEL_ROOT/Inferact/Kimi-K3.1-Pro-DSpark-e4e6e626,dst=/data/models/Inferact/Kimi-K3.1-Pro-DSpark,readonly"
     --mount "type=bind,src=$work_dir/model-check/encoding_k3.py,dst=/data/models/moonshotai/Kimi-K3.1-Pro/encoding_k3.py,readonly"
     --mount "type=bind,src=$scripts,dst=/scripts,readonly"
@@ -58,8 +58,8 @@ client_args=(
     --workdir /work/client --entrypoint /bin/bash
 )
 timeout 900s docker run --rm --name "$client_name" "${client_args[@]}" "$sa_image" -c \
-    'uv sync --locked --no-dev --python 3.12 --default-index https://pypi.org/simple && uv run --no-sync aiperf profile --help && uv run --no-sync python /scripts/check-token-lengths.py generate /work/check-prompts.json && /opt/runtime-venv/bin/python3 /scripts/check-token-lengths.py check /work/check-prompts.json' \
-    > "$work_dir/results/client-setup.log" 2>&1
+    'uv sync --locked --no-dev --python 3.12 --default-index https://pypi.org/simple && uv run --no-sync aiperf profile --help > /work/results/client-help.txt && uv run --no-sync python /scripts/check-token-lengths.py generate /work/check-prompts.json && /opt/runtime-venv/bin/python3 /scripts/check-token-lengths.py check /work/check-prompts.json' \
+    2>&1 | tee "$work_dir/results/client-setup.log"
 printf 'Client ready. Starting the pinned SA server; outer readiness deadline is 45 minutes.\n'
 docker run -d --name "$server_name" --device /dev/kfd --device /dev/dri \
     --ipc=host --security-opt seccomp=unconfined --ulimit memlock=-1:-1 \
