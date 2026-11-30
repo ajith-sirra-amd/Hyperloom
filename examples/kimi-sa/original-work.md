@@ -5,6 +5,12 @@ SPDX-License-Identifier: MIT
 
 # Original Kimi optimization from measured hotspots
 
+**Paused:** the operator changed the immediate task to SA-server performance
+with the AA concurrent client. Follow [aa-client.md](aa-client.md) for that
+measurement first. Do not launch the two fixed-length experiments or source
+optimization from this prompt while the AA baseline is the active task.
+The originality requirements below remain applicable to later optimization.
+
 Operator request, verbatim:
 
 > Can we suggest to Profile -> Source Code Review -> Optimize, rather PR sreach ? I need original work. Respective PR authors can handle those PR's. I need new PR's that I can raise and advance.

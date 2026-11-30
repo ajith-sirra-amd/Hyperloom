@@ -5,6 +5,12 @@ SPDX-License-Identifier: MIT
 
 # Kimi fixed-length optimization with SA server settings
 
+**Active plan:** measure the same SA server with the AA concurrent agentic
+client; see [aa-client.md](aa-client.md) for client access, launch and measurement
+requirements. The fixed-length experiments below are retained as a paused
+plan. The operator has confirmed the runner is alive; validate its prerequisites
+with the read-only Kimi SA runner preflight before starting the AA benchmark.
+
 Status: server reference prepared; GPU execution and Hyperloom integration are
 not yet validated. `reference.sh` contains one static server launch for
 Hyperloom's `--reference-script` parser. It does not run the benchmark client,
@@ -236,13 +242,13 @@ lengths and cache rates still does not reproduce the full agentic trace.
 
 ## Runner orchestration
 
-The operator created a new runner for the Hyperloom fork and will announce when
-it is started. The suggested name is `hyperloom-mi355x-01`, with custom label
-`hyperloom-mi355x`. The planned manual workflow selects
+The operator created a new runner for the Hyperloom fork and confirmed it is
+alive. The suggested name is `hyperloom-mi355x-01`, with custom label
+`hyperloom-mi355x`. The read-only preflight workflow selects
 `runs-on: [self-hosted, hyperloom-mi355x]`, checks out a pinned `kimi-sa` commit,
-and runs the fixed-length experiment with exclusive access to eight MI355X GPUs.
-Verify the actual device type before measuring. Workflow/container integration
-remains to be implemented; no workflow was dispatched.
+and checks host prerequisites. Verify the actual device type before measuring.
+The active benchmark is the AA workload; the fixed-length experiment is paused.
+Benchmark workflow/container integration remains to be implemented.
 
 ## Comparison with the references
 

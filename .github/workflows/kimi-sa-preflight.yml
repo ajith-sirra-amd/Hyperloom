@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: MIT
+
+name: Kimi SA runner preflight
+
+on:
+  push:
+    branches: [kimi-sa]
+    paths: [.github/workflows/kimi-sa-preflight.yml]
+  workflow_dispatch:
+    inputs:
+      model_root:
+        description: Host model directory
+        default: /share_nfs/models
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kimi-sa-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: [self-hosted, hyperloom-mi355x]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Inspect hardware, models and AA prerequisites
+        env:
+          MODEL_ROOT: ${{ inputs.model_root || '/share_nfs/models' }}
+        run: |
+          set -euo pipefail
+          bash examples/kimi-sa/preflight.sh 2>&1 | tee "$RUNNER_TEMP/kimi-sa-preflight.txt"
+      - name: Save preflight evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: kimi-sa-preflight-${{ github.run_id }}
+          path: ${{ runner.temp }}/kimi-sa-preflight.txt
+          if-no-files-found: warn
