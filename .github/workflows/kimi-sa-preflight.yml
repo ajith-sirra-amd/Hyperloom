@@ -14,6 +14,10 @@ on:
         description: Pull the pinned SA image without starting the server
         default: false
         type: boolean
+      prepare_aa_v2:
+        description: Try downloading the AA v2 Kimi workload and preparing its native client
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -32,6 +36,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: examples/kimi-sa
       - name: Inspect hardware, models and AA prerequisites
+        if: ${{ !inputs.prepare_aa_v2 }}
         env:
           MODEL_ROOT: ${{ inputs.model_root || '/share_nfs/models' }}
         run: |
@@ -52,6 +57,13 @@ jobs:
           PY
           timeout 1200s docker pull "$SA_IMAGE" 2>&1 | tee "$RUNNER_TEMP/kimi-sa-image.txt"
           docker image inspect "$SA_IMAGE" --format '{{.Id}} {{json .RepoDigests}}'
+      - name: Prepare the AA AgentPerf v2 client and Kimi workload
+        if: inputs.prepare_aa_v2
+        env:
+          HF_SECRET_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash examples/kimi-sa/aa-v2-prepare.sh 2>&1 | tee "$RUNNER_TEMP/kimi-aa-v2-prepare.txt"
       - name: Save preflight evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -60,4 +72,5 @@ jobs:
           path: |
             ${{ runner.temp }}/kimi-sa-preflight.txt
             ${{ runner.temp }}/kimi-sa-image.txt
+            ${{ runner.temp }}/kimi-aa-v2-prepare.txt
           if-no-files-found: warn
