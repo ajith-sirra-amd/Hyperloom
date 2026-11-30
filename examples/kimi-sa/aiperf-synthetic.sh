@@ -5,6 +5,9 @@
 # Runs inside the separate client container, using AA's pinned aiperf checkout.
 set -euo pipefail
 cd /work/client
+# Generating 1280 long-context prompts exceeds AIPerf's five-minute setup limit.
+export AIPERF_DATASET_CONFIGURATION_TIMEOUT=1200
+export AIPERF_SERVICE_PROFILE_CONFIGURE_TIMEOUT=1260
 common=(
     uv run --no-sync aiperf profile
     --url http://127.0.0.1:8000
