@@ -58,7 +58,7 @@ client_args=(
     --workdir /work/client --entrypoint /bin/bash
 )
 timeout 900s docker run --rm --name "$client_name" "${client_args[@]}" "$sa_image" -c \
-    'uv sync --locked --no-dev --python 3.12 --default-index https://pypi.org/simple && uv run --no-sync aiperf profile --help' \
+    'uv sync --locked --no-dev --python 3.12 --default-index https://pypi.org/simple && uv run --no-sync aiperf profile --help && uv run --no-sync python /scripts/check-token-lengths.py generate /work/check-prompts.json && /opt/runtime-venv/bin/python3 /scripts/check-token-lengths.py check /work/check-prompts.json' \
     > "$work_dir/results/client-setup.log" 2>&1
 printf 'Client ready. Starting the pinned SA server; outer readiness deadline is 45 minutes.\n'
 docker run -d --name "$server_name" --device /dev/kfd --device /dev/dri \
