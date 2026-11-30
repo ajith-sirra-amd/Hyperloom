@@ -19,6 +19,20 @@ it does not load the model or run a client.
 Benchmark execution requires the real AA participant client and tuning data.
 This document is a preparation plan, not a measured result.
 
+Preparation on November 30 verified eight idle MI355X/gfx950 devices and
+approximately 2.9 TiB available host RAM. The exact SA image digest was pulled
+successfully. Bounded searches of the runner's home, shared storage and code
+directories found no concurrent AA client or real tuning/assignment files.
+The participant repository remains inaccessible to the available credentials.
+
+The main checkpoint's download metadata names revision
+`6d0a0202956796543364d666ab19c6ad1a494ee1`. Comparing its published Hugging Face
+file manifest with SA revision `d9e99b0792a5e93b78ea9bea62a68167e36ddd9e` found
+only `encoding_k3.py` differs; all 96 weight-shard identifiers match. This is
+manifest evidence, not a hash verification of the runner's weight contents.
+Before launch, pin SA's tokenizer source in an isolated mount or use its exact
+snapshot, and verify the released draft files. Do not mutate shared model files.
+
 ## Server and workload
 
 Use [reference.sh](reference.sh), the pinned SA point 448458 image, main and
