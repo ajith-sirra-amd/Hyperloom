@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: MIT
+
+# Runs inside the separate client container, using AA's pinned aiperf checkout.
+set -euo pipefail
+cd /work/client
+common=(
+    uv run --no-sync aiperf profile
+    --url http://127.0.0.1:8000
+    --model moonshotai/Kimi-K3.1-Pro
+    --endpoint-type completions --streaming
+    --tokenizer /data/models/moonshotai/Kimi-K3.1-Pro --tokenizer-trust-remote-code
+    --prompt-corpus random --random-corpus-style vllm
+    --isl 29962 --isl-stddev 0 --osl 985 --osl-stddev 0
+    --num-prefix-prompts 1 --prefix-prompt-length 112896
+    --concurrency 64 --max-workers 8
+    --extra-inputs '{"ignore_eos":true,"temperature":0}'
+    --use-server-token-count
+    --request-timeout-seconds 1200 --failed-request-threshold 0.01
+    --no-gpu-telemetry --ui none --server-metrics-formats json jsonl
+)
+printf '%q ' "${common[@]}"
+printf '\n'
+# Separate seeds prevent complete warmup prompts from recurring in measurement.
+"${common[@]}" --random-seed 1 --request-count 64 --artifact-dir /work/results/warmup
+"${common[@]}" --random-seed 0 --request-count 1280 --artifact-dir /work/results/measured

@@ -5,10 +5,10 @@ SPDX-License-Identifier: MIT
 
 # Original Kimi optimization from measured hotspots
 
-**Paused:** the operator changed the immediate task to SA-server performance
-with the AA concurrent client. Follow [aa-client.md](aa-client.md) for that
-measurement first. Do not launch the two fixed-length experiments or source
-optimization from this prompt while the AA baseline is the active task.
+**Paused:** first measure the SA server with AA's `aiperf` executable using
+random data, a shared prefix and C64, as described in [README.md](README.md).
+The gated AA dataset is awaiting approval. Do not start autonomous source
+optimization until the current synthetic baseline has been validated.
 The originality requirements below remain applicable to later optimization.
 
 Operator request, verbatim:

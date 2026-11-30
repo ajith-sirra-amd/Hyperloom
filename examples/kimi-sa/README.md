@@ -5,11 +5,27 @@ SPDX-License-Identifier: MIT
 
 # Kimi fixed-length optimization with SA server settings
 
-**Active plan:** measure the same SA server with the AA concurrent agentic
-client; see [aa-client.md](aa-client.md) for client access, launch and measurement
-requirements. The fixed-length experiments below are retained as a paused
-plan. The operator has confirmed the runner is alive; validate its prerequisites
-with the read-only Kimi SA runner preflight before starting the AA benchmark.
+**Active run:** use AA's public `aiperf` client with random data and shared
+prefixes while approval for the AgentPerf v2 dataset is pending. The server is
+the unchanged pinned SA reference. This is a synthetic benchmark, not an AA
+AgentPerf score or a Hyperloom optimization session.
+
+- C64 with the SA server's maximum sequences still 48.
+- Total ISL142858: prefix112896 plus random suffix29962; OSL985.
+- 1280 measured requests (20 times C64), plus64 separate warmups; seeds0/1.
+- One shared prefix initially. Its length is a starting estimate for reuse;
+  actual GPU/CPU hit rates must be measured before claiming an SA cache match.
+- AA client commit `ea23bd262e8905686c32cd01ccd74d365d1aca39`, native
+  `uv run --no-sync aiperf profile`; no `agentperf-v2` scenario or gated data.
+
+The complete client command is [aiperf-synthetic.sh](aiperf-synthetic.sh).
+Dispatch the manual **Kimi SA runner** workflow on `kimi-sa` with
+`run_synthetic=true`. [synthetic-run.sh](synthetic-run.sh) verifies the models,
+installs the client separately, starts the SA server with a45-minute outer
+readiness limit, runs the two client passes and stops only its own containers.
+Logs and raw AIPerf results are saved as workflow artifacts. Runtime validation
+is pending; the original C48 Hyperloom optimization plan below is retained for
+subsequent work. [aa-client.md](aa-client.md) records the gated agentic alternative.
 
 Status: server reference prepared; GPU execution and Hyperloom integration are
 not yet validated. `reference.sh` contains one static server launch for

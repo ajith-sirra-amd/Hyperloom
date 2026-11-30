@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: MIT
+
+set -euo pipefail
+: "${MODEL_ROOT:?set the host model directory}"
+sa_image='vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4'
+client_revision='ea23bd262e8905686c32cd01ccd74d365d1aca39'
+scripts=$(cd "$(dirname "$0")" && pwd)
+work_dir="${RUNNER_TEMP:?}/kimi-synthetic-${GITHUB_RUN_ID:?}"
+server_name="kimi-sa-server-${GITHUB_RUN_ID}"
+client_name="kimi-sa-client-${GITHUB_RUN_ID}"
+mkdir -p "$work_dir/results" "$work_dir/model-check"
+
+cleanup() {
+    code=$?
+    trap - EXIT
+    docker logs "$server_name" > "$work_dir/results/server.log" 2>&1 || true
+    docker rm -f "$client_name" "$server_name" >/dev/null 2>&1 || true
+    if [[ -n ${log_pid:-} ]]; then kill "$log_pid" 2>/dev/null || true; fi
+    exit "$code"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+docker image inspect "$sa_image" --format '{{json .RepoDigests}}' | tee "$work_dir/results/image.json"
+timeout 30s rocm-smi --showproductname --showmeminfo vram --showuse --json > "$work_dir/results/gpus-before.json"
+python3 - "$work_dir/results/gpus-before.json" <<'PY'
+import json, sys
+cards = list(json.load(open(sys.argv[1])).values())
+if len(cards) != 8 or any('MI355X' not in c.get('Card Series', '') for c in cards):
+    raise SystemExit('This run requires exactly eight MI355X GPUs')
+if any(float(c['GPU use (%)']) > 0 or int(c['VRAM Total Used Memory (B)']) > 2 * 1024**3 for c in cards):
+    raise SystemExit('GPUs are occupied; refusing to interfere with another workload')
+PY
+timeout 600s python3 "$scripts/prepare-models.py" "$MODEL_ROOT" "$work_dir/model-check" \
+    | tee "$work_dir/results/model-validation.txt"
+git init "$work_dir/client"
+git -C "$work_dir/client" remote add origin https://github.com/ArtificialAnalysis/aiperf.git
+git -C "$work_dir/client" fetch --depth 1 origin "$client_revision"
+git -C "$work_dir/client" checkout --detach FETCH_HEAD
+printf '%s\n' "$client_revision" > "$work_dir/results/client-commit.txt"
+cp "$scripts/reference.sh" "$scripts/aiperf-synthetic.sh" "$work_dir/results/"
+
+mounts=(
+    --mount "type=bind,src=$MODEL_ROOT,dst=/data/models,readonly"
+    --mount "type=bind,src=$MODEL_ROOT/Inferact/Kimi-K3.1-Pro-DSpark-e4e6e626,dst=/data/models/Inferact/Kimi-K3.1-Pro-DSpark,readonly"
+    --mount "type=bind,src=$work_dir/model-check/encoding_k3.py,dst=/data/models/moonshotai/Kimi-K3.1-Pro/encoding_k3.py,readonly"
+    --mount "type=bind,src=$scripts,dst=/scripts,readonly"
+)
+client_args=(
+    --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges
+    --env UV_CACHE_DIR=/work/uv-cache --env UV_PYTHON_INSTALL_DIR=/work/python
+    --env HF_HOME=/work/hf-cache --env XDG_CACHE_HOME=/work/cache
+    --env PYTHONUNBUFFERED=1 --env AIPERF_WORKER_SESSION_CACHE_MAX_ENTRIES=64
+    --mount "type=bind,src=$work_dir,dst=/work" "${mounts[@]}"
+    --workdir /work/client --entrypoint /bin/bash
+)
+timeout 900s docker run --rm --name "$client_name" "${client_args[@]}" "$sa_image" -c \
+    'uv sync --locked --no-dev --python 3.12 --default-index https://pypi.org/simple && uv run --no-sync aiperf profile --help' \
+    > "$work_dir/results/client-setup.log" 2>&1
+printf 'Client ready. Starting the pinned SA server; outer readiness deadline is 45 minutes.\n'
+docker run -d --name "$server_name" --device /dev/kfd --device /dev/dri \
+    --ipc=host --security-opt seccomp=unconfined --ulimit memlock=-1:-1 \
+    "${mounts[@]}" --entrypoint /bin/bash "$sa_image" /scripts/reference.sh
+docker logs -f "$server_name" 2>&1 &
+log_pid=$!
+deadline=$((SECONDS + 2700))
+ready=0
+while ((SECONDS < deadline)); do
+    if [[ $(docker inspect --format '{{.State.Running}}' "$server_name") != true ]]; then
+        printf 'Server exited before readiness.\n' >&2
+        exit 1
+    fi
+    if docker exec "$server_name" /opt/runtime-venv/bin/python3 -c \
+        'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=3)' >/dev/null 2>&1; then
+        ready=1
+        break
+    fi
+    sleep 10
+done
+if ((ready == 0)); then
+    printf 'Server startup exceeded 45 minutes; stopping this run.\n' >&2
+    exit 1
+fi
+printf 'Server healthy; running 64 warmups then 1280 measured requests at C64.\n'
+timeout 7200s docker run --rm --name "$client_name" --network "container:$server_name" \
+    "${client_args[@]}" "$sa_image" /scripts/aiperf-synthetic.sh \
+    2>&1 | tee "$work_dir/results/client.log"
