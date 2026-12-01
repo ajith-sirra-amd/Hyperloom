@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Advanced Micro Devices, Inc.
 SPDX-License-Identifier: MIT
 -->
 
-# Original Kimi optimization from measured hotspots
+# Original Kimi kernel optimization from measured hotspots
 
 Continue from the validated C64 synthetic baseline into a matched diagnostic
 profile, then original source optimization. The gated AA dataset is awaiting
@@ -14,8 +14,18 @@ Operator request, verbatim:
 
 > Can we suggest to Profile -> Source Code Review -> Optimize, rather PR sreach ? I need original work. Respective PR authors can handle those PR's. I need new PR's that I can raise and advance.
 
+> Hyperloom should not use existing PR's. It should do original kernel optimization that we can raise PR later in vLLM, AITER.
+
+> It may cross check PR's if the proposed work is already a duplicated work.
+
 Optimize the fixed-length Kimi-K3.1 workload on eight MI355X GPUs through
-original source changes. The baseline uses the exact frozen SA server recipe.
+original GPU kernel changes in vLLM or AITER. Review and improve the existing
+served kernel implementations; originality concerns the new contribution, not
+rewriting the libraries from scratch. Supporting dispatch or layout changes
+are in scope when they enable the measured kernel improvement. Launcher or
+server-flag tuning does not satisfy this task.
+
+The baseline uses the exact frozen SA server recipe.
 Keep its serving arguments, environment, topology, precision, speculation,
 context limit and workload unchanged for performance comparisons. This task
 does not run AgentX replay or reproduce the published SA throughput.
@@ -56,7 +66,11 @@ is a reason to investigate further, not to invent a mapping.
 
 Form a concrete hypothesis before editing: identify the wasted work and the
 source mechanism that can remove it. Derive candidate changes from the profile
-and the served code. Do not harvest, apply, cherry-pick, re-author or repackage
+and the served code, and record that hypothesis before the duplicate check.
+Use measured shapes, precision and execution dependencies to decide whether
+fusion, memory access/layout, tiling, synchronization or redundant work is
+worth changing. A kernel family name alone is not enough evidence.
+Do not harvest, apply, cherry-pick, re-author or repackage
 someone else's upstream PR as this session's optimization. Do not import a
 previous optimization recipe or present a flag-only change as original source
 work.
@@ -71,9 +85,11 @@ explain any distinct contribution.
 
 Author one focused source patch per mechanism in the assigned worktree and
 return it through the specialist deliverable contract for integrate_patch.
-Do not mutate the live serving tree or publish a PR directly. Kernel-source
-changes are in scope when the assigned source trees and validation path
-support them; new GPU work must stay within the session's assigned resources.
+Do not mutate the live serving tree or publish a PR directly. Kernel work must
+use the assigned source trees and validation path; new GPU work must stay
+within the session's assigned resources. If a hotspot's implementation or
+build path is unavailable, identify that missing evidence before proposing
+an implementation. Keep upstream attribution and license headers intact.
 
 Provide the problem, runtime-to-source evidence, hypothesis, patch, appropriate
 correctness tests, measured before/after results and known limits. Kernel-only
@@ -82,8 +98,16 @@ needs matching unprofiled fixed-length throughput and correctness evidence;
 synthetic speculative acceptance is not an accuracy test. Recheck promising
 results to distinguish improvements from measurement noise.
 
+For each kernel candidate, validate outputs against its reference across the
+observed shapes and relevant boundary cases, with dtype-appropriate tolerances.
+Measure kernel latency separately and prove that the serving run loads the
+changed implementation, including any required rebuild or JIT cache invalidation.
+The serving comparison must report input and output throughput as well as
+latency; a faster microbenchmark alone does not qualify the patch for delivery.
+
 Prepare a separate upstream-ready patch and PR description for each validated
-mechanism, including hardware/build/workload, input and output throughput,
+mechanism, targeting vllm-project/vllm or ROCm/aiter according to source ownership.
+Include hardware/build/workload, input and output throughput,
 latency, correctness and the duplicate-check coverage. The operator will review
 and raise the PR. If no original improvement survives validation, report that
 outcome without substituting an existing PR or overstating an unmeasured gain.
