@@ -5,11 +5,24 @@
 
 import argparse
 from collections import Counter
+import ctypes
 import json
 from pathlib import Path
 
 import torch
 import torch.multiprocessing as mp
+
+
+def profiler_environment():
+    libc = ctypes.CDLL(None)
+    libc.getenv.argtypes = [ctypes.c_char_p]
+    libc.getenv.restype = ctypes.c_char_p
+    names = (
+        "ROCPROFILER_REGISTER_LIBRARY",
+        "ROCPROFILER_SET_ROCPROFILER_REGISTER_LIBRARY",
+        "HSA_TOOLS_ROCPROFILER_V1_TOOLS",
+    )
+    return {name: (value.decode() if (value := libc.getenv(name.encode())) else None) for name in names}
 
 
 def inspect_trace(path, expected_device):
@@ -30,6 +43,8 @@ def inspect_trace(path, expected_device):
 
 def worker(rank, output):
     output = Path(output)
+    environment = profiler_environment()
+    (output / f"rank-{rank}-environment.json").write_text(json.dumps(environment, indent=2) + "\n")
     torch.cuda.set_device(rank)
     a = torch.randn((1024, 1024), device=f"cuda:{rank}", dtype=torch.bfloat16)
     b = torch.randn_like(a)
@@ -68,12 +83,17 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     runtime = {
         "torch": torch.__version__,
+        "torch_git": torch.version.git_version,
         "hip": torch.version.hip,
         "kineto_available": torch.profiler.kineto_available(),
         "supported_activities": sorted(str(activity) for activity in torch.profiler.supported_activities()),
         "devices": torch.cuda.device_count(),
         "build": torch.__config__.show(),
     }
+    # Reproduce the parent initialization preceding vLLM's spawned workers.
+    # https://github.com/pytorch/pytorch/issues/182373
+    torch.cuda.init()
+    runtime["parent_environment_after_init"] = profiler_environment()
     (args.output / "torch-runtime.json").write_text(json.dumps(runtime, indent=2) + "\n")
     print(json.dumps(runtime), flush=True)
     if runtime["devices"] != 8:

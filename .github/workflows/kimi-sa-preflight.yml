@@ -139,14 +139,29 @@ jobs:
           mkdir -p "$results"
           timeout 30s rocm-smi --showproductname --showmeminfo vram --showuse --json > "$results/gpus-before.json"
           python3 examples/kimi-sa/check-gpus.py "$results/gpus-before.json"
-          timeout 300s docker run --rm --name "kimi-profiler-probe-$GITHUB_RUN_ID" \
-            --network none --device /dev/kfd --device /dev/dri --ipc=host \
-            --security-opt seccomp=unconfined --ulimit memlock=-1:-1 \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/examples/kimi-sa,dst=/scripts,readonly" \
-            --mount "type=bind,src=$results,dst=/results" \
-            --entrypoint /opt/runtime-venv/bin/python3 \
-            vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4 \
-            /scripts/probe-profiler.py /results 2>&1 | tee "$results/probe.log"
+          for variant in default registration-optout; do
+            mkdir -p "$results/$variant"
+            profiler_env=()
+            if [[ "$variant" == registration-optout ]]; then
+              # Documented workaround: https://github.com/pytorch/pytorch/issues/182373
+              profiler_env=(--env ROCPROFILER_SET_ROCPROFILER_REGISTER_LIBRARY=0)
+            fi
+            set +e
+            timeout 300s docker run --rm --name "kimi-profiler-probe-$GITHUB_RUN_ID" \
+              --network none --device /dev/kfd --device /dev/dri --ipc=host \
+              --security-opt seccomp=unconfined --ulimit memlock=-1:-1 \
+              "${profiler_env[@]}" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/examples/kimi-sa,dst=/scripts,readonly" \
+              --mount "type=bind,src=$results/$variant,dst=/results" \
+              --entrypoint /opt/runtime-venv/bin/python3 \
+              vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4 \
+              /scripts/probe-profiler.py /results 2>&1 | tee "$results/$variant/probe.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            printf '%s\n' "$status" > "$results/$variant/exit-code.txt"
+            docker rm -f "kimi-profiler-probe-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+          done
+          test "$status" -eq 0
       - name: Stop profiler probe container
         if: ${{ always() && inputs.probe_profiler }}
         run: docker rm -f "kimi-profiler-probe-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
