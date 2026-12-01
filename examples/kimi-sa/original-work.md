@@ -22,7 +22,7 @@ does not run AgentX replay or reproduce the published SA throughput.
 
 Freeze the current workload and serving stack for every candidate:
 
-- Eight MI355X GPUs, TP8/DCP8, maximum sequences 128, C64.
+- Eight MI355X GPUs, TP8/DCP8, maximum sequences 72, C64.
 - Total ISL142858, including one shared prefix of112896 and a random suffix
   of29962; OSL985, standard deviations0.
 - 320 measured requests (5 times concurrency), plus64 separate warmups.

@@ -10,7 +10,7 @@ prefixes while approval for the AgentPerf v2 dataset is pending. The server uses
 the pinned SA reference with a maximum-sequences override. This is a synthetic benchmark, not an AA
 AgentPerf score or a Hyperloom optimization session.
 
-- C64 with maximum sequences 128 (`MAX_NUM_SEQS=128` in the server container).
+- C64 with maximum sequences 72 (`MAX_NUM_SEQS=72` in the server container).
 - Total ISL142858: prefix112896 plus random suffix29962; OSL985.
 - 320 measured requests (5 times C64), plus64 separate warmups; seeds0/1.
 - One shared prefix initially. Its length is a starting estimate for reuse;
@@ -25,7 +25,9 @@ installs the client separately, starts the SA server with a45-minute outer
 readiness limit, runs the two client passes and stops only its own containers.
 Logs and raw AIPerf results are saved as workflow artifacts. The C64 baseline at
 maximum sequences 48 completed all 1280 requests without errors; the 128-sequence
-variant is pending validation. Continue into matched profiling and original source optimization once the
+server completed warmup, but its client exited137 during measured dataset
+preparation. No measured result exists for that attempt. The next baseline
+and matched profile use maximum sequences72. Continue into matched profiling and original source optimization once the
 current baseline is validated. [aa-client.md](aa-client.md) records the gated agentic alternative.
 
 For a separate diagnostic pass, also set workflow input `profile_synthetic=true`.
@@ -87,7 +89,7 @@ paths substituted. Hyperloom controls its own host, port and served model name.
 
 ## Current measurement and optimization sequence
 
-Continue the C64, maximum-sequences128, 320-request synthetic experiment above.
+Continue the C64, maximum-sequences72, 320-request synthetic experiment above.
 The earlier C48/960-request and two-workload plan has been superseded. Keep the
 same native AA executable, fixed lengths, prefix, seeds and warmup for the
 baseline, diagnostic profile and every source candidate.
@@ -97,7 +99,7 @@ baseline, diagnostic profile and every source candidate.
 2. Capture the matched native worker profile. Validate all eight worker traces,
    then map expensive kernels to the source imported by the pinned image.
 3. Run Hyperloom with the frozen workload and original-work specialist. Preserve
-   all SA serving settings except the approved maximum-sequences128 override.
+   all SA serving settings except the approved maximum-sequences72 override.
 4. Require source correctness checks and a separate natural-acceptance accuracy
    pass before accepting an optimization. Synthetic acceptance is not accuracy.
 5. Compare unprofiled results with the local baseline and repeat promising
@@ -120,7 +122,7 @@ Model snapshots are mounted read-only at the `/data/models` paths above.
 | Serving stack | Pinned Kimi SA image | Same image and reference settings |
 | Workload | AgentX trace replay | AA native AIPerf, random fixed inputs with one prefix |
 | Input/output lengths | Means142857.85 /984.72 | Fixed142858 /985 |
-| Client concurrency / server sequence cap | 48 /48 | 64 /128 |
+| Client concurrency / server sequence cap | 48 /48 | 64 /72 |
 | Measured requests | Duration-based replay | 320 plus64 separate warmups |
 | Acceptance | Synthetic3.46 | Synthetic3.46 for perf; natural verification for accuracy |
 | Valid optimization comparison | Published reference | Local candidate versus matched local baseline |
