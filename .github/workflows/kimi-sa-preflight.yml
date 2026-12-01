@@ -2,7 +2,14 @@
 # SPDX-License-Identifier: MIT
 
 name: Kimi MI355X runner
-run-name: ${{ inputs.run_synthetic && format('Kimi MI355X | {0} server | AIPerf client | profile={1}', inputs.server_recipe, inputs.profile_synthetic) || 'Kimi MI355X | diagnostics and setup' }}
+run-name: >-
+  ${{ inputs.run_synthetic && format('Kimi K3.1 / MI355X | {0} server | AIPerf C64 | {1}', inputs.server_recipe == 'aa' && 'AA' || 'SA', inputs.profile_synthetic && 'profile' || 'benchmark')
+      || inputs.stop_container && 'Kimi MI355X | container cleanup'
+      || inputs.diagnose_run && format('Kimi MI355X | diagnose run {0}', inputs.diagnose_run)
+      || inputs.probe_profiler && 'Kimi MI355X | profiler check'
+      || inputs.prepare_aa_v2 && 'Kimi MI355X | AA client setup'
+      || inputs.prepare_image && 'Kimi MI355X | SA image setup'
+      || 'Kimi MI355X | preflight' }}
 
 on:
   workflow_dispatch:
