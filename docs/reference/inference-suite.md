@@ -255,6 +255,13 @@ environment pins must agree with that YAML. The session archives it as
 single-node serving; it cannot be combined with the AgentX workload switch in
 the YAML or the AgentX accuracy opt-out.
 
+AIPerf profile rounds preserve those request counts and output lengths. The
+profiler window fits inside the fixed workload using the server's maximum
+speculative tokens per step; it does not extend the benchmark to reach the
+capture. An explicit window beyond that budget is refused. This estimates a
+reachable window; the resulting trace must still establish the captured phase
+and coverage.
+
 A point that sets `DATASET_PATH`, an absolute path to a JSONL
 file whose lines each hold a `prompt` string or a `turns` list (the first turn is
 sent), sends those prompts instead through `inference_suite.load.dataset_client`:

@@ -249,9 +249,15 @@ def prepare_profile(
 ) -> ProfileInstrumentation:
     """Prepare runtime instrumentation and the fixed-sequence capture workload; ``vllm_checkout`` is the vLLM source
     checkout the launch puts on the server's path, which the patched copy then mirrors (:func:`patch_for_profile`)."""
-    plan = _capture_plan(envs)
+    fixed_client = bool(bench.get("aiperf"))
+    plan = (
+        CapturePlan(0, _profile_steps_cap(os.environ), int(envs["OSL"]), int(envs["NUM_PROMPTS"]))
+        if fixed_client
+        else _capture_plan(envs)
+    )
     envs["OSL"] = plan.osl
-    return _apply_framework_profile(bench, envs, plan, vllm_checkout=vllm_checkout)
+    outcome = _apply_framework_profile(bench, envs, plan, vllm_checkout=vllm_checkout)
+    return outcome._replace(num_prompts=plan.num_prompts) if fixed_client else outcome
 
 
 def apply_atom_profile_caps(envs: dict[str, Any], caps: _AtomTracelensCaps | None) -> None:
@@ -366,6 +372,35 @@ def fit_capture_to_speculative(envs: dict[str, Any], framework_env: str) -> None
         delay,
         delay // tokens,
     )
+
+
+def fit_capture_to_fixed_workload(envs: dict[str, Any], framework_env: str) -> None:
+    """Bound capture inside the declared load without changing its output length or request count.
+
+    The window fits the minimum forward steps needed even at maximum speculative acceptance. Its position is an
+    estimate; runtime traces still have to establish what work was captured. ATOM has no iteration-bounded window.
+    """
+    if framework_env not in {"EXTRA_VLLM_ARGS", "EXTRA_SGLANG_ARGS"}:
+        return
+    server_args = str(envs.get(framework_env, ""))
+    tokens = speculative_tokens_per_step(server_args)
+    steps = math.ceil(int(envs["NUM_PROMPTS"]) * int(envs["OSL"]) / (int(envs["CONC"]) * tokens))
+    cap = min(_profile_steps_cap(os.environ), max(1, steps // 4))
+    delay, count = _profile_capture_window(os.environ, cap=cap, delay_iters=max(0, (steps - cap) // 2))
+    if delay + count > steps:
+        raise ConfigError("Requested profile window exceeds the fixed AIPerf workload; reduce its delay or length")
+    if framework_env == "EXTRA_SGLANG_ARGS":
+        body = _profile_extra_body(envs)
+        body.update({SGLANG_START_STEP: delay, SGLANG_NUM_STEPS: count})
+        envs["PROFILE_EXTRA_BODY"] = json.dumps(body)
+    else:
+        replacements = {_DELAY_ITERATIONS: delay, _MAX_ITERATIONS: count}
+        envs[framework_env] = _PROFILER_FLAG_RE.sub(
+            lambda match: (
+                f"--profiler-config.{match[1]} {replacements[match[1]]}" if match[1] in replacements else match[0]
+            ),
+            server_args,
+        )
 
 
 def _fit_profile_osl(osl: int, *, cap: int, ratio: float, safe_conc: int, explicit: bool) -> int:

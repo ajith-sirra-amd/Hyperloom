@@ -70,7 +70,7 @@ from hyperloom.orchestrator.state.failure_evidence import YAML_BUILD_ERROR
 from ..gpu._gpu_pin import pin_rocr_visible_devices
 from ..serving._server_argv import add_server_arg_unless_pinned, seal_server_argv
 from .._profile_setup import _AtomTracelensCaps, _profiler_bound_holds, _profiler_flag_value, apply_atom_profile_caps
-from .._profile_setup import fit_capture_to_speculative
+from .._profile_setup import fit_capture_to_fixed_workload, fit_capture_to_speculative
 from ._agentx_switch import agentx_env_for_conc, apply_agentx_switch
 from ._framework_runtime import (
     _apply_vllm_source_runtime,
@@ -784,8 +784,9 @@ def _apply_caller_removals(envs: dict[str, Any], framework_env: str, remove_args
 
 
 def _restate_profile_capture(
-    envs: dict[str, Any], framework_env: str, window: _RequestWindow, replace_args: bool
+    bench: dict[str, Any], framework_env: str, window: _RequestWindow, replace_args: bool
 ) -> None:
+    envs = bench["envs"]
     if window.vllm_profiler_flags and framework_env == "EXTRA_VLLM_ARGS":
         # The profile path's iteration bounds have to be the LAST word on this env,
         # because three separate steps above can drop them: a candidate carrying
@@ -827,7 +828,10 @@ def _restate_profile_capture(
             envs[framework_env] = merge_server_args(current, " ".join(missing))
     # After the restore, so a vLLM delay it re-added is divided like any other.
     if window.profiling and window.serves_requests:
-        fit_capture_to_speculative(envs, framework_env)
+        if bench.get("aiperf"):
+            fit_capture_to_fixed_workload(envs, framework_env)
+        else:
+            fit_capture_to_speculative(envs, framework_env)
     # After extra_envs / replace_args / remove_args so TraceLens knobs survive the
     # same last-wins path as vLLM profiler bounds, and before the seal.
     apply_atom_profile_caps(envs, window.atom_caps)
@@ -1022,7 +1026,7 @@ def materialize_config_with_envs(
     _pin_accuracy_eval_envs(envs)
     _pin_runtime_build_envs(bench, target.model_path, options.flydsl_source_dirs)
     _apply_caller_removals(envs, framework_env, launch.remove_args, launch.unset_envs)
-    _restate_profile_capture(envs, framework_env, window, replace_args)
+    _restate_profile_capture(bench, framework_env, window, replace_args)
     _apply_vllm_source_runtime(bench, envs)
     if window.patched_copy is not None:
         # Last, as a vLLM source checkout put first on the path above would shadow the copy.

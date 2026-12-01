@@ -147,6 +147,60 @@ def test_fixed_sequence_materialization_keeps_its_capture_plan(tmp_path):
     assert int(rendered["envs"]["OSL"]) == 512
 
 
+@pytest.mark.parametrize("framework", ["vllm", "sglang"])
+def test_aiperf_profile_fits_the_window_without_resizing_the_workload(tmp_path, monkeypatch, framework):
+    monkeypatch.setenv("PROFILE_OSL", "128")
+    config = yaml.safe_load((asset_root() / "assets/configs" / f"profile_{framework}.yaml").read_text())
+    bench = config["benchmark"]
+    client = {
+        "executable": "/aa/aiperf",
+        "prefix_length": 112896,
+        "prefix_count": 1,
+        "max_workers": 8,
+        "request_timeout_sec": 1200,
+    }
+    bench.update(model="Qwen/Qwen3-0.6B", aiperf=client)
+    shape = {"TP": 8, "CONC": 64, "ISL": 142858, "OSL": 985, "NUM_PROMPTS": 320, "NUM_WARMUPS": 64}
+    bench["envs"].update(shape)
+    args = (
+        '--speculative-config {"method":"dspark","num_speculative_tokens":4}'
+        if framework == "vllm"
+        else "--speculative-num-steps 4"
+    )
+    source = tmp_path / "aiperf.yaml"
+    source.write_text(yaml.safe_dump(config))
+    rendered = load_benchmark(
+        materialize_config_with_envs(source, tmp_path / "run", launch=LaunchLayer(extra_server_args=args))
+    )
+    assert rendered["aiperf"] == client
+    assert {key: int(rendered["envs"][key]) for key in shape} == shape
+    if framework == "vllm":
+        from hyperloom.orchestrator.actions.executors._profile_setup import _profiler_flag_value
+
+        flags = rendered["envs"]["EXTRA_VLLM_ARGS"]
+        delay = int(_profiler_flag_value(flags, "delay_iterations"))
+        count = int(_profiler_flag_value(flags, "max_iterations"))
+    else:
+        body = json.loads(rendered["envs"]["PROFILE_EXTRA_BODY"])
+        delay, count = body["start_step"], body["num_steps"]
+    assert 0 < delay and 0 < count <= 128
+    assert delay + count <= 985
+
+
+def test_aiperf_profile_rejects_an_unreachable_explicit_window(tmp_path, monkeypatch):
+    monkeypatch.setenv("HYPERLOOM_PROFILE_MAX_ITERS", "128")
+    monkeypatch.setenv("HYPERLOOM_PROFILE_DELAY_ITERS", "100000")
+    source = asset_root() / "assets/configs/profile_vllm.yaml"
+    document = yaml.safe_load(source.read_text())
+    bench = document["benchmark"]
+    bench["aiperf"] = {"executable": "/aa/aiperf"}
+    bench["envs"].update(CONC=64, OSL=985, NUM_PROMPTS=320, NUM_WARMUPS=64)
+    path = tmp_path / "aiperf.yaml"
+    path.write_text(yaml.safe_dump(document))
+    with pytest.raises(ValueError, match="exceeds the fixed AIPerf workload"):
+        materialize_config_with_envs(path, tmp_path / "run")
+
+
 def test_shape_tool_preserves_the_selected_native_runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(_server_patcher, "resolve_sglang_shape_mode", lambda: "sitecustomize")
     tool_dir = tmp_path / "kernel_shape_tool"
