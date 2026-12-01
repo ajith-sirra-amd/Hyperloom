@@ -106,6 +106,11 @@ baseline, diagnostic profile and every source candidate.
    candidates. Consider real agentic replay after a useful validated improvement.
 
 The complete native client command is [aiperf-synthetic.sh](aiperf-synthetic.sh).
+The corresponding Hyperloom point is [benchmark.yaml](benchmark.yaml); its
+`/aa/.venv/bin/aiperf` must be staged at the pinned client revision before use.
+The optimizer CLI accepts it through `--benchmark-config`. This is prepared
+configuration; runner installation and the full optimization session remain
+unvalidated.
 `--isl 29962` is the random suffix; `--prefix-prompt-length 112896` makes total
 input142858. `--request-count 320` sets measured requests, and the independent
 warmup call sends64 with seed1. A prefix length does not set the actual cache-hit

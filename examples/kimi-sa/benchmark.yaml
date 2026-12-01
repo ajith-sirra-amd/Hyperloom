@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: MIT
+
+benchmark:
+  framework: vllm
+  model: /data/models/moonshotai/Kimi-K3.1-Pro
+  precision: fp4
+  aiperf:
+    executable: /aa/.venv/bin/aiperf
+    prefix_length: 112896
+    prefix_count: 1
+    max_workers: 8
+    request_timeout_sec: 1200
+  envs:
+    TP: 8
+    EP: 1
+    CONC: 64
+    ISL: 142858
+    OSL: 985
+    NUM_PROMPTS: 320
+    NUM_WARMUPS: 64
+    RANDOM_RANGE_RATIO: 1
+    MAX_MODEL_LEN: 1048576
+    BENCH_TRUST_REMOTE_CODE: 1
+    ROCR_VISIBLE_DEVICES: 0,1,2,3,4,5,6,7
+  timeout_seconds: 9900
+  server_lifecycle:
+    server_ready_timeout_s: 2700
+  profiler:
+    torch_profiler:
+      enabled: false

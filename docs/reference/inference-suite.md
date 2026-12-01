@@ -247,6 +247,14 @@ performance result. The baseline and promising source candidates get a separate
 accuracy server with simulated speculative acceptance removed and the draft
 retained. The serving measurement keeps the frozen speculative settings.
 
+Select the complete point with `hyperloom optimize --benchmark-config workload.yaml`.
+The YAML must explicitly name the framework, model, precision, TP and fixed
+workload fields. CLI length overrides, profile output lengths and operator
+environment pins must agree with that YAML. The session archives it as
+`benchmark.yaml`, and resume reuses that same workload. This client supports
+single-node serving; it cannot be combined with the AgentX workload switch in
+the YAML or the AgentX accuracy opt-out.
+
 A point that sets `DATASET_PATH`, an absolute path to a JSONL
 file whose lines each hold a `prompt` string or a `turns` list (the first turn is
 sent), sends those prompts instead through `inference_suite.load.dataset_client`:

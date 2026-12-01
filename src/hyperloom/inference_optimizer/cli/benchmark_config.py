@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
 
-"""Bind a native AgentX workload to one optimization session."""
+"""Bind a native AgentX or AIPerf workload to one optimization session."""
 
 from __future__ import annotations
 
@@ -60,6 +60,10 @@ def configure_benchmark(args: argparse.Namespace) -> None:
         if mlperf:
             raise ValueError("--benchmark-config cannot be combined with the MLPerf backend")
         benchmark = configured_benchmark()
+        if "aiperf" in benchmark:
+            _validate_aiperf_benchmark(args, benchmark)
+            _bind_yaml_arguments(args, benchmark)
+            return
         _validate_agentx_benchmark(benchmark)
         _bind_yaml_arguments(args, benchmark)
     elif not native:
@@ -85,6 +89,10 @@ def _bind_yaml_arguments(args: argparse.Namespace, benchmark: dict) -> None:
         "conc": int(envs["CONC"]),
         "docker_image": benchmark.get("docker_image"),
     }
+    if "aiperf" in benchmark:
+        values.update(isl=int(envs["ISL"]), osl=int(envs["OSL"]), profile_osl=int(envs["OSL"]))
+        if envs.get("MAX_MODEL_LEN") is not None:
+            values["max_model_len"] = int(envs["MAX_MODEL_LEN"])
     pins = parse_operator_extra_env(args)
     for name, value in values.items():
         current = getattr(args, name, None)
@@ -94,6 +102,31 @@ def _bind_yaml_arguments(args: argparse.Namespace, benchmark: dict) -> None:
         if key in pins and str(pins[key]) != str(value):
             raise ValueError(f"--extra-env {key} conflicts with benchmark YAML")
         setattr(args, name, value)
+
+
+def _validate_aiperf_benchmark(args: argparse.Namespace, benchmark: dict) -> None:
+    from hyperloom.orchestrator.actions.executors import fixed_workload
+
+    from .bootstrap import parse_operator_extra_env
+
+    if is_agentx(benchmark):
+        raise ValueError("A benchmark YAML cannot select both AgentX and AIPerf")
+    if benchmark.get("framework") not in AGENTX_FRAMEWORKS or int(getattr(args, "nodes", 1)) != 1:
+        raise ValueError("AIPerf requires a single-node serving framework: atom, sglang or vllm")
+    if getattr(args, "no_agentx_accuracy", False):
+        raise ValueError("AIPerf requires its separate natural-acceptance accuracy round")
+    if not benchmark.get("model") or not benchmark.get("precision"):
+        raise ValueError("AIPerf YAML requires model and precision")
+    envs = benchmark.get("envs", {})
+    if int(envs.get("TP", 0)) <= 0:
+        raise ValueError("AIPerf YAML requires explicit positive envs.TP for resource accounting")
+    profile = benchmark.get("profiler", {}).get("torch_profiler", {})
+    if profile.get("enabled") or profile.get("num_profiles", 1) != 1:
+        raise ValueError("AIPerf baseline YAML must disable profiling and select one capture window")
+    fixed_workload({"benchmark": benchmark})
+    for key, value in parse_operator_extra_env(args).items():
+        if key in envs and str(value) != str(envs[key]):
+            raise ValueError(f"--extra-env {key} conflicts with benchmark YAML")
 
 
 def _validate_agentx_options(args: argparse.Namespace) -> None:
@@ -221,7 +254,9 @@ def bind_benchmark(session_dir: Path, args: argparse.Namespace) -> None:
 def add_benchmark_argument(parser: argparse.ArgumentParser) -> None:
     """Register the native workload's optional YAML, image and accuracy-round inputs."""
     parser.add_argument(
-        "--benchmark-config", type=Path, help="Optional AgentX workload YAML instead of Hyperloom workload flags."
+        "--benchmark-config",
+        type=Path,
+        help="Optional AgentX or AIPerf workload YAML instead of Hyperloom workload flags.",
     )
     parser.add_argument(
         "--docker-image", help="AgentX serving image identity (run Hyperloom inside it); required for custom models."
