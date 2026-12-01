@@ -4,7 +4,7 @@
 
 # AA configuration 80cc887d-cf83-4d49-922b-798cfb90716c, checked December 1, 2026.
 # Adaptations: SA interpreter/image, local K3.1 checkpoints, served name and port,
-# and TRITON_ATTN for the K3.1 draft's non-MLA sliding-window attention.
+# TRITON_ATTN for the K3.1 draft, and 64-aligned FP8 indexer cache pages.
 # Serving flags and exports otherwise follow the published Kimi K3 command.
 # Published command SHA256: 418e7f77a88ebf0c2e67702db54c69de1e162ad3379542fbbdef23c436d1c1d5
 set -euo pipefail
@@ -47,6 +47,7 @@ exec /opt/runtime-venv/bin/vllm serve /data/models/moonshotai/Kimi-K3.1-Pro \
     --max-model-len 1048576 \
     --enable-prefix-caching \
     --kv-cache-dtype fp8 \
+    --block-size 1088 \
     --attention-config '{"mla_prefill_backend":"ROCM_AITER_FA"}' \
     --stream-interval 10 \
     --decode-context-parallel-size 8 \

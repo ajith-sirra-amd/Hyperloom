@@ -21,6 +21,10 @@ the current SA stack. The draft attention backend is also adapted to
 which the published `ROCM_AITER_MLA` choice rejects during startup in this image
 (`non-MLA not supported`, `sliding window not supported`). This is the backend
 used successfully by the SA recipe. Block rejection sampling stays enabled.
+Cache block size is explicitly 1088 tokens. This image otherwise selects 1056
+for the K3.1 hybrid cache; that is not divisible by 64, so its FP8 indexer
+falls back to a Torch reference containing a CPU scalar read and fails during
+graph capture. 1088 is the next multiple of 64 and keeps the FP8 indexer path.
 The container uses the existing GPU device mounts.
 It is a comparison of serving settings on K3.1, not a reproduction of the
 published AA model/image or its AgentPerf dataset.
@@ -36,7 +40,14 @@ published AA model/image or its AgentPerf dataset.
 | Breakable graphs | Enabled | Disabled |
 | Largest configured graph capture | 10240 | 480 |
 | Draft attention backend | TRITON_ATTN | TRITON_ATTN (compatibility adaptation) |
+| Cache block size | Automatic | 1088 (FP8 indexer alignment) |
 | Rejection sampler | Synthetic acceptance3.46 | Block verification |
+
+Save the resolved graph mode as well as the requested flags. With breakable
+graphs disabled, this image warns that the loaded K3.1 model has no compiled
+submodule and resolves `FULL_AND_PIECEWISE` to `FULL_DECODE_ONLY`. The AA-side
+prefill therefore does not have the requested piecewise graph coverage on
+this stack; account for that when interpreting the comparison.
 
 Dispatch `run_synthetic=true` and `profile_synthetic=false` for each performance
 measurement. The workflow also supports a separate profiled diagnostic pass.
