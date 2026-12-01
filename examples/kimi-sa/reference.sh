@@ -59,7 +59,7 @@ export PYTHONHASHSEED=42
     --stream-interval 10 \
     --disable-uvicorn-access-log \
     --kv-transfer-config '{"kv_connector":"SimpleCPUOffloadConnector","kv_role":"kv_both","kv_connector_extra_config":{"cpu_bytes_to_use_per_rank":224875000000,"lazy_offload":false}}' \
-    --max-num-seqs 48 \
+    --max-num-seqs "${MAX_NUM_SEQS:-48}" \
     --compilation-config '{"mode":3,"cudagraph_mode":"FULL_AND_PIECEWISE","max_cudagraph_capture_size":10240,"custom_ops":["+fused_rms_norm_gated"],"cudagraph_capture_sizes":[5,10,15,20,25,30,35,40,45,50,55,60,65,70,75,80,85,90,95,100,105,110,115,120,125,130,135,140,145,150,155,160,165,170,175,180,185,190,195,200,205,210,215,220,225,230,235,240,256,288,320,352,384,416,448,480,512,640,768,896,1024,1280,1536,1792,2048,2560,3072,3584,4096,4608,5120,6144,6400,7168,8192,8704,10240]}' \
     --speculative-config '{"method": "dspark", "model": "/data/models/Inferact/Kimi-K3.1-Pro-DSpark", "revision": "e4e6e6261e9f8b6d5f249f9627eb6b109d762d5f", "num_speculative_tokens": 4, "attention_backend": "TRITON_ATTN", "kv_cache_dtype": "fp8", "draft_sample_method": "probabilistic", "rejection_sample_method": "synthetic", "synthetic_acceptance_length": 3.46}' \
     --device-ids 0,1,2,3,4,5,6,7

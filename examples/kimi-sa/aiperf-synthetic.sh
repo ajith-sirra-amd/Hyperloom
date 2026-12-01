@@ -5,7 +5,7 @@
 # Runs inside the separate client container, using AA's pinned aiperf checkout.
 set -euo pipefail
 cd /work/client
-# Generating 1280 long-context prompts exceeds AIPerf's five-minute setup limit.
+# Long-context dataset preparation can exceed AIPerf's five-minute setup limit.
 export AIPERF_DATASET_CONFIGURATION_TIMEOUT=1200
 export AIPERF_SERVICE_PROFILE_CONFIGURE_TIMEOUT=1260
 common=(
@@ -27,4 +27,4 @@ printf '%q ' "${common[@]}"
 printf '\n'
 # Separate seeds prevent complete warmup prompts from recurring in measurement.
 "${common[@]}" --random-seed 1 --request-count 64 --artifact-dir /work/results/warmup
-"${common[@]}" --random-seed 0 --request-count 1280 --artifact-dir /work/results/measured
+"${common[@]}" --random-seed 0 --request-count 320 --artifact-dir /work/results/measured

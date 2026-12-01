@@ -63,7 +63,7 @@ timeout 900s docker run --rm --name "$client_name" "${client_args[@]}" "$sa_imag
 printf 'Client ready. Starting the pinned SA server; outer readiness deadline is 45 minutes.\n'
 docker run -d --name "$server_name" --device /dev/kfd --device /dev/dri \
     --ipc=host --security-opt seccomp=unconfined --ulimit memlock=-1:-1 \
-    "${mounts[@]}" --entrypoint /bin/bash "$sa_image" /scripts/reference.sh
+    --env MAX_NUM_SEQS=128 "${mounts[@]}" --entrypoint /bin/bash "$sa_image" /scripts/reference.sh
 docker logs -f "$server_name" 2>&1 &
 log_pid=$!
 deadline=$((SECONDS + 2700))
@@ -84,7 +84,7 @@ if ((ready == 0)); then
     printf 'Server startup exceeded 45 minutes; stopping this run.\n' >&2
     exit 1
 fi
-printf 'Server healthy; running 64 warmups then 1280 measured requests at C64.\n'
+printf 'Server healthy; running 64 warmups then 320 measured requests at C64, max sequences 128.\n'
 timeout 7200s docker run --rm --name "$client_name" --network "container:$server_name" \
     "${client_args[@]}" "$sa_image" /scripts/aiperf-synthetic.sh \
     2>&1 | tee "$work_dir/results/client.log"

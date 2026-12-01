@@ -6,13 +6,13 @@ SPDX-License-Identifier: MIT
 # Kimi fixed-length optimization with SA server settings
 
 **Active run:** use AA's public `aiperf` client with random data and shared
-prefixes while approval for the AgentPerf v2 dataset is pending. The server is
-the unchanged pinned SA reference. This is a synthetic benchmark, not an AA
+prefixes while approval for the AgentPerf v2 dataset is pending. The server uses
+the pinned SA reference with a maximum-sequences override. This is a synthetic benchmark, not an AA
 AgentPerf score or a Hyperloom optimization session.
 
-- C64 with the SA server's maximum sequences still 48.
+- C64 with maximum sequences 128 (`MAX_NUM_SEQS=128` in the server container).
 - Total ISL142858: prefix112896 plus random suffix29962; OSL985.
-- 1280 measured requests (20 times C64), plus64 separate warmups; seeds0/1.
+- 320 measured requests (5 times C64), plus64 separate warmups; seeds0/1.
 - One shared prefix initially. Its length is a starting estimate for reuse;
   actual GPU/CPU hit rates must be measured before claiming an SA cache match.
 - AA client commit `ea23bd262e8905686c32cd01ccd74d365d1aca39`, native
@@ -23,12 +23,13 @@ Dispatch the manual **Kimi SA runner** workflow on `kimi-sa` with
 `run_synthetic=true`. [synthetic-run.sh](synthetic-run.sh) verifies the models,
 installs the client separately, starts the SA server with a45-minute outer
 readiness limit, runs the two client passes and stops only its own containers.
-Logs and raw AIPerf results are saved as workflow artifacts. Runtime validation
-is pending; the original C48 Hyperloom optimization plan below is retained for
+Logs and raw AIPerf results are saved as workflow artifacts. The C64 baseline at
+maximum sequences 48 completed all 1280 requests without errors; the 128-sequence
+variant is pending validation. The original C48 Hyperloom optimization plan below is retained for
 subsequent work. [aa-client.md](aa-client.md) records the gated agentic alternative.
 
-Status: server reference prepared; GPU execution and Hyperloom integration are
-not yet validated. `reference.sh` contains one static server launch for
+Status: synthetic GPU execution is validated; Hyperloom integration is
+not yet validated. `reference.sh` defaults to the SA maximum sequences 48 and contains one server launch for
 Hyperloom's `--reference-script` parser. It does not run the benchmark client,
 enforce an external startup deadline, or start an optimization session.
 
