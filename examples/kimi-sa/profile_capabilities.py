@@ -8,6 +8,7 @@ import importlib.metadata
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tarfile
 
@@ -27,7 +28,12 @@ def main():
         torch_profiler_use_gzip=True,
         torch_profiler_dump_cuda_time_total=False,
     )
-    manifest = {"profiler_config": str(config), "packages": {}}
+    manifest = {
+        "profiler_config": str(config),
+        "profiler_fields": sorted(config.__dataclass_fields__),
+        "python": sys.version,
+        "packages": {},
+    }
     with tarfile.open(results / "served-source.tar.gz", "w:gz") as archive:
         for name in ("vllm", "aiter"):
             spec = importlib.util.find_spec(name)
@@ -35,6 +41,14 @@ def main():
                 raise RuntimeError(f"Cannot locate serving package {name}")
             root = Path(spec.origin).parent
             package = {"root": str(root), "files": {}}
+            git_root = subprocess.run(
+                ["git", "-C", str(root), "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
+            )
+            if git_root.returncode == 0:
+                package["git_root"] = git_root.stdout.strip()
+                package["git_head"] = subprocess.check_output(
+                    ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+                ).strip()
             try:
                 package["version"] = importlib.metadata.version(name)
             except importlib.metadata.PackageNotFoundError:
