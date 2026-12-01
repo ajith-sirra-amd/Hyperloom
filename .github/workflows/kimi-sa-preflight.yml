@@ -91,11 +91,14 @@ jobs:
           SECRET_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           SECRET_ANTHROPIC_AUTH_TOKEN: ${{ secrets.ANTHROPIC_AUTH_TOKEN }}
           SECRET_ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL || vars.ANTHROPIC_BASE_URL }}
+          SECRET_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SECRET_ANTHROPIC_CUSTOM_HEADERS: ${{ secrets.ANTHROPIC_CUSTOM_HEADERS }}
         run: |
           python3 - <<'PY'
           import json, os
           from pathlib import Path
-          keys = ('OPENAI_API_KEY', 'OPENAI_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL')
+          keys = ('OPENAI_API_KEY', 'OPENAI_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN',
+                  'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS')
           result = {
               'runner_environment': {key: bool(os.environ.get(key)) for key in keys},
               'repository_secrets': {key: bool(os.environ.get('SECRET_' + key)) for key in keys},
@@ -106,6 +109,19 @@ jobs:
           (output / 'optimizer-prerequisites.json').write_text(json.dumps(result, indent=2) + '\n')
           print(json.dumps(result, indent=2))
           PY
+      - name: Inspect native profiler and serving source without GPUs
+        if: ${{ inputs.profile_synthetic && !inputs.run_synthetic }}
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/kimi-synthetic-$GITHUB_RUN_ID/results"
+          mkdir -p "$results"
+          timeout 180s docker run --rm --network none --user "$(id -u):$(id -g)" \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/examples/kimi-sa,dst=/scripts,readonly" \
+            --mount "type=bind,src=$results,dst=/results" \
+            --entrypoint /opt/runtime-venv/bin/python3 \
+            vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4 \
+            /scripts/profile_capabilities.py /results
       - name: Run SA server with the AA synthetic client
         if: inputs.run_synthetic
         env:
