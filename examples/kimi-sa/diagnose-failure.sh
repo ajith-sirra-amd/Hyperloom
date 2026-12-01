@@ -16,10 +16,14 @@ done
 printf '\nRecent kernel memory failures\n'
 if sudo -n true 2>/dev/null; then
     timeout 20s sudo -n journalctl -k --since '-90 minutes' --no-pager \
-        | rg -i 'out of memory|oom|killed process|memory cgroup' || true
+        | grep -Ei 'out of memory|oom|killed process|memory cgroup' || true
 else
     timeout 20s journalctl -k --since '-90 minutes' --no-pager \
-        | rg -i 'out of memory|oom|killed process|memory cgroup' || true
+        | grep -Ei 'out of memory|oom|killed process|memory cgroup' || true
 fi
+printf '\nKernel ring buffer memory failures\n'
+timeout 30s docker run --rm --network none --cap-add SYSLOG --entrypoint dmesg \
+    vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4 \
+    --time-format iso | grep -Ei 'out of memory|oom|killed process|memory cgroup' | tail -80 || true
 printf '\nCurrent GPU activity\n'
 timeout 30s rocm-smi --showmeminfo vram --showuse --showpids --json || true
