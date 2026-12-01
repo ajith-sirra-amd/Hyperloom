@@ -21,6 +21,16 @@ else
     printf 'Container has already stopped.\n'
 fi
 printf 'Docker kill exit code: %s\n' "$kill_status"
+# Docker can report an exited init while workers still occupy its cgroup.
+# This helper has no GPU devices and can signal only the validated cgroup.
+scripts=$(cd "$(dirname "$0")" && pwd)
+timeout 30s docker run --rm --network none --pid host --read-only \
+    --cap-drop ALL --cap-add KILL --security-opt no-new-privileges \
+    --env STOP_CONTAINER \
+    --mount "type=bind,src=$scripts,dst=/scripts,readonly" \
+    --entrypoint /opt/runtime-venv/bin/python3 \
+    vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4 \
+    /scripts/kill-container-processes.py
 for delay in 0 15 30; do
     sleep "$delay"
     printf '\nContainer and GPU memory after kill\n'
