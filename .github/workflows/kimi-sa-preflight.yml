@@ -31,6 +31,10 @@ on:
         description: Capture and validate native worker traces during the synthetic measurement
         default: false
         type: boolean
+      probe_profiler:
+        description: Check eager and graph GPU tracing on eight GPUs without loading the model
+        default: false
+        type: boolean
       diagnose_run:
         description: Inspect retained host failure events for a previous run; no GPU workload
         default: ''
@@ -127,6 +131,32 @@ jobs:
             --entrypoint /opt/runtime-venv/bin/python3 \
             vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4 \
             /scripts/profile_capabilities.py /results
+      - name: Probe native Torch GPU traces
+        if: inputs.probe_profiler
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/kimi-profiler-probe-$GITHUB_RUN_ID"
+          mkdir -p "$results"
+          timeout 30s rocm-smi --showproductname --showmeminfo vram --showuse --json > "$results/gpus-before.json"
+          python3 examples/kimi-sa/check-gpus.py "$results/gpus-before.json"
+          timeout 300s docker run --rm --name "kimi-profiler-probe-$GITHUB_RUN_ID" \
+            --network none --device /dev/kfd --device /dev/dri --ipc=host \
+            --security-opt seccomp=unconfined --ulimit memlock=-1:-1 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/examples/kimi-sa,dst=/scripts,readonly" \
+            --mount "type=bind,src=$results,dst=/results" \
+            --entrypoint /opt/runtime-venv/bin/python3 \
+            vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4 \
+            /scripts/probe-profiler.py /results 2>&1 | tee "$results/probe.log"
+      - name: Stop profiler probe container
+        if: ${{ always() && inputs.probe_profiler }}
+        run: docker rm -f "kimi-profiler-probe-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+      - name: Save profiler probe evidence
+        if: ${{ always() && inputs.probe_profiler }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: kimi-profiler-probe-${{ github.run_id }}
+          path: ${{ runner.temp }}/kimi-profiler-probe-${{ github.run_id }}/
+          if-no-files-found: error
       - name: Run server recipe with the AA synthetic client
         if: inputs.run_synthetic
         env:
