@@ -7,6 +7,12 @@ set -euo pipefail
 sa_image='vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4'
 client_revision='ea23bd262e8905686c32cd01ccd74d365d1aca39'
 scripts=$(cd "$(dirname "$0")" && pwd)
+server_recipe=${SERVER_RECIPE:-sa}
+case "$server_recipe" in
+    sa) server_script=reference.sh; max_num_seqs=72 ;;
+    aa) server_script=aa-reference.sh; max_num_seqs=96 ;;
+    *) printf 'SERVER_RECIPE must be sa or aa\n' >&2; exit 2 ;;
+esac
 work_dir="${RUNNER_TEMP:?}/kimi-synthetic-${GITHUB_RUN_ID:?}"
 server_name="kimi-sa-server-${GITHUB_RUN_ID}"
 client_name="kimi-sa-client-${GITHUB_RUN_ID}"
@@ -30,14 +36,7 @@ trap 'exit 143' TERM
 
 docker image inspect "$sa_image" --format '{{json .RepoDigests}}' | tee "$work_dir/results/image.json"
 timeout 30s rocm-smi --showproductname --showmeminfo vram --showuse --json > "$work_dir/results/gpus-before.json"
-python3 - "$work_dir/results/gpus-before.json" <<'PY'
-import json, sys
-cards = list(json.load(open(sys.argv[1])).values())
-if len(cards) != 8 or any('MI355X' not in c.get('Card Series', '') for c in cards):
-    raise SystemExit('This run requires exactly eight MI355X GPUs')
-if any(float(c['GPU use (%)']) > 0 or int(c['VRAM Total Used Memory (B)']) > 2 * 1024**3 for c in cards):
-    raise SystemExit('GPUs are occupied; refusing to interfere with another workload')
-PY
+python3 "$scripts/check-gpus.py" "$work_dir/results/gpus-before.json"
 timeout 600s python3 "$scripts/prepare-models.py" "$MODEL_ROOT" "$work_dir/model-check" \
     | tee "$work_dir/results/model-validation.txt"
 git init "$work_dir/client"
@@ -45,7 +44,9 @@ git -C "$work_dir/client" remote add origin https://github.com/ArtificialAnalysi
 git -C "$work_dir/client" fetch --depth 1 origin "$client_revision"
 git -C "$work_dir/client" checkout --detach FETCH_HEAD
 printf '%s\n' "$client_revision" > "$work_dir/results/client-commit.txt"
-cp "$scripts/reference.sh" "$scripts/aiperf-synthetic.sh" "$work_dir/results/"
+cp "$scripts/$server_script" "$work_dir/results/reference.sh"
+cp "$scripts/aiperf-synthetic.sh" "$work_dir/results/"
+printf '%s\n' "$server_recipe" > "$work_dir/results/server-recipe.txt"
 
 mounts=(
     --mount "type=bind,src=$MODEL_ROOT/moonshotai/Kimi-K3.1-Pro,dst=/data/models/moonshotai/Kimi-K3.1-Pro,readonly"
@@ -69,12 +70,14 @@ if [[ ${PROFILE:-0} == 1 ]]; then
     docker run --rm --name "$client_name" --network none "${client_args[@]}" "$sa_image" \
         -c '/opt/runtime-venv/bin/python3 /scripts/profile_capabilities.py /work/results'
 fi
-printf 'Client ready. Starting the pinned SA server; outer readiness deadline is 45 minutes.\n'
+timeout 30s rocm-smi --showproductname --showmeminfo vram --showuse --json > "$work_dir/results/gpus-before-server.json"
+python3 "$scripts/check-gpus.py" "$work_dir/results/gpus-before-server.json"
+printf 'Client ready. Starting recipe %s on the pinned SA image; outer readiness deadline is 45 minutes.\n' "$server_recipe"
 docker run -d --name "$server_name" --device /dev/kfd --device /dev/dri \
     --ipc=host --security-opt seccomp=unconfined --ulimit memlock=-1:-1 \
-    --env MAX_NUM_SEQS=72 --env PROFILE="${PROFILE:-0}" \
+    --env MAX_NUM_SEQS="$max_num_seqs" --env PROFILE="${PROFILE:-0}" \
     --mount "type=bind,src=$work_dir/results/profiles/torch,dst=/profiles" \
-    "${mounts[@]}" --entrypoint /bin/bash "$sa_image" /scripts/reference.sh
+    "${mounts[@]}" --entrypoint /bin/bash "$sa_image" "/scripts/$server_script"
 docker logs -f "$server_name" 2>&1 &
 log_pid=$!
 deadline=$((SECONDS + 2700))
@@ -95,7 +98,7 @@ if ((ready == 0)); then
     printf 'Server startup exceeded 45 minutes; stopping this run.\n' >&2
     exit 1
 fi
-printf 'Server healthy; running 64 warmups then 320 measured requests at C64, max sequences 72.\n'
+printf 'Server healthy; running 64 warmups then 320 measured requests at C64, max sequences %s.\n' "$max_num_seqs"
 timeout 7200s docker run --name "$client_name" --network "container:$server_name" \
     "${client_args[@]}" "$sa_image" /scripts/aiperf-synthetic.sh \
     2>&1 | tee "$work_dir/results/client.log"

@@ -80,7 +80,7 @@ def capture(client, results, delay, seconds):
         attempted = True
         control["start_requested_unix"] = time.time()
         save("starting_capture")
-        request("/start_profile", {"profile_prefix": "kimi-c64-mns72"}, timeout=1200)
+        request("/start_profile", {"profile_prefix": "kimi-c64"}, timeout=1200)
         control["start_returned_unix"] = time.time()
         save("capturing")
         wait_until(client, time.monotonic() + seconds)

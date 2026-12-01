@@ -10,6 +10,11 @@ on:
         description: Host model directory
         default: /share_nfs/models
         type: string
+      server_recipe:
+        description: Serving settings on the SA image and K3.1 checkpoints
+        default: sa
+        type: choice
+        options: [sa, aa]
       prepare_image:
         description: Pull the pinned SA image without starting the server
         default: false
@@ -122,10 +127,11 @@ jobs:
             --entrypoint /opt/runtime-venv/bin/python3 \
             vllm/vllm-openai-rocm:kimi-k31-712d9eb@sha256:7c167350f127a3019ac2c2fc99f6d3229356e8e8e033a7634c3201f072f0ecf4 \
             /scripts/profile_capabilities.py /results
-      - name: Run SA server with the AA synthetic client
+      - name: Run server recipe with the AA synthetic client
         if: inputs.run_synthetic
         env:
           MODEL_ROOT: ${{ inputs.model_root || '/share_nfs/models' }}
+          SERVER_RECIPE: ${{ inputs.server_recipe || 'sa' }}
           PROFILE: ${{ inputs.profile_synthetic && '1' || '0' }}
         run: |
           set -euo pipefail
@@ -146,9 +152,11 @@ jobs:
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/all-kernels.csv
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/served-source.tar.gz
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/reference.sh
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/server-recipe.txt
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/aiperf-synthetic.sh
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/image.json
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/gpus-before.json
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/gpus-before-server.json
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/measured/profile_export_aiperf.json
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/measured/server_metrics_export.json
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/measured/logs/aiperf.log
