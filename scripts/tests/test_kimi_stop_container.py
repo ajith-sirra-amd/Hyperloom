@@ -21,10 +21,15 @@ def cleanup_environment(tmp_path):
         "docker": """#!/bin/bash
 if [[ $1 == kill ]]; then
     printf '%s\\n' "$*" >> "$KILL_LOG"
+    exit "$KILL_EXIT"
 elif [[ $3 == '{{.Name}}' ]]; then
     printf '%s\\n' "$CONTAINER_NAME"
 elif [[ $3 == '{{.State.Running}}' ]]; then
-    printf '%s\\n' "$STILL_RUNNING"
+    if [[ -f $KILL_LOG ]]; then
+        printf '%s\\n' "$STILL_RUNNING"
+    else
+        printf '%s\\n' "$INITIALLY_RUNNING"
+    fi
 else
     printf '{}\\n'
 fi
@@ -41,7 +46,9 @@ fi
         "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
         "STOP_CONTAINER": CONTAINER_ID,
         "CONTAINER_NAME": "/kimi-sa-server-123",
+        "INITIALLY_RUNNING": "true",
         "STILL_RUNNING": "false",
+        "KILL_EXIT": "0",
         "KILL_LOG": str(tmp_path / "kill.log"),
     }
 
@@ -53,6 +60,9 @@ fi
         ({"CONTAINER_NAME": "/someone-elses-server"}, 2, False),
         ({}, 0, True),
         ({"STILL_RUNNING": "true"}, 1, True),
+        ({"INITIALLY_RUNNING": "false"}, 0, False),
+        ({"KILL_EXIT": "1"}, 0, True),
+        ({"KILL_EXIT": "1", "STILL_RUNNING": "true"}, 1, True),
     ],
 )
 def test_cleanup_scope_and_outcome(cleanup_environment, overrides, expected_code, should_kill):

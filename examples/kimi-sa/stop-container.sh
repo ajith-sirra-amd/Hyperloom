@@ -14,7 +14,12 @@ printf '\nGPU memory before container kill\n'
 date --iso-8601=seconds
 timeout 30s rocm-smi --showmeminfo vram --showuse --showpids --json
 kill_status=0
-timeout 35s docker kill --signal KILL "$STOP_CONTAINER" || kill_status=$?
+running=$(docker inspect --format '{{.State.Running}}' "$STOP_CONTAINER")
+if [[ $running == true ]]; then
+    timeout 35s docker kill --signal KILL "$STOP_CONTAINER" || kill_status=$?
+else
+    printf 'Container has already stopped.\n'
+fi
 printf 'Docker kill exit code: %s\n' "$kill_status"
 for delay in 0 15 30; do
     sleep "$delay"
@@ -28,4 +33,4 @@ if [[ $running == true ]]; then
     printf 'Container remains running after SIGKILL; no host reset attempted.\n' >&2
     exit 1
 fi
-exit "$kill_status"
+exit 0
