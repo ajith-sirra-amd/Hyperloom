@@ -26,6 +26,10 @@ on:
         description: Capture and validate native worker traces during the synthetic measurement
         default: false
         type: boolean
+      diagnose_run:
+        description: Inspect retained host failure events for a previous run; no GPU workload
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -44,12 +48,19 @@ jobs:
           persist-credentials: false
           sparse-checkout: examples/kimi-sa
       - name: Inspect hardware, models and AA prerequisites
-        if: ${{ !inputs.prepare_aa_v2 && !inputs.run_synthetic }}
+        if: ${{ !inputs.prepare_aa_v2 && !inputs.run_synthetic && !inputs.diagnose_run }}
         env:
           MODEL_ROOT: ${{ inputs.model_root || '/share_nfs/models' }}
         run: |
           set -euo pipefail
           bash examples/kimi-sa/preflight.sh 2>&1 | tee "$RUNNER_TEMP/kimi-sa-preflight.txt"
+      - name: Inspect previous failure events
+        if: inputs.diagnose_run
+        env:
+          DIAGNOSE_RUN: ${{ inputs.diagnose_run }}
+        run: |
+          set -euo pipefail
+          bash examples/kimi-sa/diagnose-failure.sh 2>&1 | tee "$RUNNER_TEMP/kimi-sa-preflight.txt"
       - name: Prepare the pinned SA serving image
         if: inputs.prepare_image
         env:
@@ -73,7 +84,7 @@ jobs:
           set -euo pipefail
           bash examples/kimi-sa/aa-v2-prepare.sh 2>&1 | tee "$RUNNER_TEMP/kimi-aa-v2-prepare.txt"
       - name: Inspect Hyperloom credentials without exposing values
-        if: inputs.profile_synthetic
+        if: ${{ inputs.profile_synthetic || inputs.diagnose_run }}
         env:
           SECRET_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           SECRET_OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL || vars.OPENAI_BASE_URL }}
