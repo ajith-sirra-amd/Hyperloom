@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
 
-name: Kimi SA runner
+name: Kimi MI355X runner
+run-name: ${{ inputs.run_synthetic && format('Kimi MI355X | {0} server | AIPerf client | profile={1}', inputs.server_recipe, inputs.profile_synthetic) || 'Kimi MI355X | diagnostics and setup' }}
 
 on:
   workflow_dispatch:
@@ -24,7 +25,7 @@ on:
         default: false
         type: boolean
       run_synthetic:
-        description: Run SA server with AA aiperf random-prefix data at C64
+        description: Run the selected server recipe with AIPerf random-prefix data at C64
         default: false
         type: boolean
       profile_synthetic:
