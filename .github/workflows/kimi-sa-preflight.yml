@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: examples/kimi-sa
       - name: Inspect hardware, models and AA prerequisites
-        if: ${{ !inputs.prepare_aa_v2 && !inputs.run_synthetic && !inputs.diagnose_run }}
+        if: ${{ !inputs.prepare_aa_v2 && !inputs.run_synthetic && !inputs.diagnose_run && !inputs.probe_profiler }}
         env:
           MODEL_ROOT: ${{ inputs.model_root || '/share_nfs/models' }}
         run: |

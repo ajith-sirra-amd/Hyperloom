@@ -29,4 +29,32 @@ if [[ -n $serving_pids ]]; then
     ps -p "$serving_pids" -o user,pid,ppid,lstart,args
 fi
 printf '\nCurrent GPU activity\n'
-timeout 30s rocm-smi --showmeminfo vram --showuse --showpids --json || true
+gpu_state=$(mktemp)
+timeout 30s rocm-smi --showmeminfo vram --showuse --showpids --json > "$gpu_state" || true
+cat "$gpu_state"
+python3 - "$gpu_state" <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+data = json.loads(Path(sys.argv[1]).read_text())
+pids = [key[3:] for key in data.get('system', {}) if key.startswith('PID') and key[3:].isdigit()]
+for pid in pids:
+    subprocess.run(['ps', '-p', pid, '-o', 'user,pid,ppid,lstart,state,wchan:32,args'], check=False)
+    for name in ('cgroup', 'status'):
+        path = Path('/proc') / pid / name
+        try:
+            content = path.read_text()
+        except (FileNotFoundError, PermissionError) as error:
+            print(f'{path}: {error}')
+            continue
+        if name == 'status':
+            content = '\n'.join(line for line in content.splitlines() if line.startswith(('Name:', 'State:', 'PPid:', 'NSpid:')))
+        print(f'{path}:\n{content}')
+PY
+rm -f "$gpu_state"
+printf '\nRetained container identities for this run\n'
+for role in client server; do
+    docker inspect --format '{{.Id}} {{json .State}}' "kimi-sa-$role-$DIAGNOSE_RUN" 2>/dev/null || true
+done
