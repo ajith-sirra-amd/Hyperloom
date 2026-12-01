@@ -16,7 +16,12 @@ C64, total ISL142858, OSL985, one112896-token prefix,320 measured requests,
 checked December1,2026. [aa-reference.sh](aa-reference.sh) records the published
 command's SHA256. The public command uses Kimi-K3 and a different image; this
 comparison adapts its executable, model/draft paths, served name and port to
-the current SA stack. The container uses the existing GPU device mounts.
+the current SA stack. The draft attention backend is also adapted to
+`TRITON_ATTN`: the K3.1 DSpark model uses non-MLA sliding-window attention,
+which the published `ROCM_AITER_MLA` choice rejects during startup in this image
+(`non-MLA not supported`, `sliding window not supported`). This is the backend
+used successfully by the SA recipe. Block rejection sampling stays enabled.
+The container uses the existing GPU device mounts.
 It is a comparison of serving settings on K3.1, not a reproduction of the
 published AA model/image or its AgentPerf dataset.
 
@@ -30,7 +35,7 @@ published AA model/image or its AgentPerf dataset.
 | Quick-reduce quantization | NONE | INT4 |
 | Breakable graphs | Enabled | Disabled |
 | Largest configured graph capture | 10240 | 480 |
-| Draft attention backend | TRITON_ATTN | ROCM_AITER_MLA |
+| Draft attention backend | TRITON_ATTN | TRITON_ATTN (compatibility adaptation) |
 | Rejection sampler | Synthetic acceptance3.46 | Block verification |
 
 Dispatch `run_synthetic=true` and `profile_synthetic=false` for each performance
