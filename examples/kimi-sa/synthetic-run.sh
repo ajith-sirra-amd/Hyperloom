@@ -16,6 +16,10 @@ cleanup() {
     code=$?
     trap - EXIT
     docker logs "$server_name" > "$work_dir/results/server.log" 2>&1 || true
+    for role in client server; do
+        docker inspect --format '{{json .State}}' "kimi-sa-$role-$GITHUB_RUN_ID" \
+            > "$work_dir/results/$role-container-state.json" 2>/dev/null || true
+    done
     docker rm -f "$client_name" "$server_name" >/dev/null 2>&1 || true
     if [[ -n ${log_pid:-} ]]; then kill "$log_pid" 2>/dev/null || true; fi
     exit "$code"
@@ -92,6 +96,6 @@ if ((ready == 0)); then
     exit 1
 fi
 printf 'Server healthy; running 64 warmups then 320 measured requests at C64, max sequences 72.\n'
-timeout 7200s docker run --rm --name "$client_name" --network "container:$server_name" \
+timeout 7200s docker run --name "$client_name" --network "container:$server_name" \
     "${client_args[@]}" "$sa_image" /scripts/aiperf-synthetic.sh \
     2>&1 | tee "$work_dir/results/client.log"
