@@ -44,6 +44,13 @@ Status: synthetic GPU execution is validated; Hyperloom integration is
 not yet validated. `reference.sh` defaults to the SA maximum sequences 48 and contains one server launch for
 Hyperloom's `--reference-script` parser. It does not run the benchmark client,
 enforce an external startup deadline, or start an optimization session.
+The parser reads static text and does not expand shell variables. Before an
+optimizer launch, materialize the approved sequence limit into a run-specific
+copy and pass that copy as `--reference-script`:
+
+```bash
+sed 's/"${MAX_NUM_SEQS:-48}"/72/' examples/kimi-sa/reference.sh > "$RUNNER_TEMP/kimi-reference.sh"
+```
 
 ## SA server reference
 
