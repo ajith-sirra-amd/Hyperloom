@@ -230,6 +230,68 @@ def test_the_fixed_workload_of_a_point_is_the_one_its_round_sends() -> None:
     assert fixed_workload(point) == suite_config(point, _base("vllm"), _settings()).fixed
 
 
+def test_native_aiperf_configuration_survives_point_materialization(tmp_path, monkeypatch) -> None:
+    session = tmp_path / "session"
+    freeze_base(session, _base("vllm"))
+    monkeypatch.setenv("INFERENCE_OPTIMIZER_CURRENT_SESSION_DIR", str(session))
+    document = _point("vllm")
+    client = {
+        "executable": "/aa/.venv/bin/aiperf",
+        "prefix_length": 512,
+        "prefix_count": 1,
+        "max_workers": 8,
+        "request_timeout_sec": 1200,
+    }
+    document["benchmark"]["aiperf"] = client
+    source = tmp_path / "recipe.yaml"
+    source.write_text(yaml.safe_dump(document))
+    path = materialize_config_with_envs(source, tmp_path / "point", target=BenchmarkTarget(model_path=_MODEL))
+    rendered = yaml.safe_load(path.read_text())
+    fixed = fixed_workload(rendered)
+    assert fixed.aiperf.to_document() == client
+    config = suite_config(rendered, _base("vllm"), _settings())
+    assert config.fixed.aiperf == fixed.aiperf
+    assert SuiteConfig.from_document(config.to_document()) == config
+
+
+def test_aiperf_accuracy_preserves_draft_but_removes_synthetic_acceptance(monkeypatch, tmp_path) -> None:
+    from hyperloom.common.benchmark_config import BenchmarkPoint
+    from hyperloom.orchestrator.actions.executors._suite.config import accuracy_config
+    from hyperloom.orchestrator.actions.executors.benchmark_run.accuracy import accuracy_round_due
+    from inference_suite.argv import speculative_config
+
+    speculative = {
+        "method": "dspark",
+        "model": "/draft",
+        "num_speculative_tokens": 4,
+        "rejection_sample_method": "synthetic",
+        "synthetic_acceptance_length": 3.46,
+    }
+    base = _base("vllm")
+    base = replace(base, args=(*base.args, "--speculative-config", json.dumps(speculative)))
+    point = _seeded(_point("vllm"), base)
+    point["benchmark"]["aiperf"] = {
+        "executable": "/aa/bin/aiperf",
+        "prefix_length": 512,
+        "prefix_count": 1,
+        "max_workers": 8,
+        "request_timeout_sec": 1200,
+    }
+    parsed = BenchmarkPoint.from_document(point)
+    assert parsed.measured_once and parsed.sweeps_on_cold_servers and not parsed.holds_accuracy_checks
+    config = suite_config(point, base, _settings())
+    assert not config.eval.enabled
+    assert speculative_config(argv_flag_occurrences(_launch(config, base).argv)) == speculative
+    accuracy = accuracy_config(point, base, _settings(), 2700)
+    actual = speculative_config(argv_flag_occurrences(_launch(accuracy, base).argv))
+    assert actual == {"method": "dspark", "model": "/draft", "num_speculative_tokens": 4}
+    assert accuracy.eval.enabled and accuracy.workload is WorkloadKind.NONE
+    path = tmp_path / "benchmark.yaml"
+    path.write_text(yaml.safe_dump(point))
+    monkeypatch.setenv("HYPERLOOM_BENCHMARK_CONFIG", str(path))
+    assert accuracy_round_due(None)
+
+
 def test_a_point_naming_a_prompt_dataset_sends_its_prompts_and_keeps_the_names_off_the_server() -> None:
     point = _point("vllm", DATASET_PATH="/data/prompts.jsonl")
     config = suite_config(point, _base("vllm"), _settings())

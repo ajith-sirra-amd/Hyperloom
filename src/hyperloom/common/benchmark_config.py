@@ -69,6 +69,7 @@ class BenchmarkPoint:
     agentx_launch: AgentxLaunch
     torch_profiler: bool
     server_ready_timeout_s: float | None
+    aiperf: bool = False
 
     @classmethod
     def from_document(cls, document: object, *, source: str = "the point") -> BenchmarkPoint:
@@ -107,6 +108,7 @@ class BenchmarkPoint:
             ),
             torch_profiler=torch_profiler.get("enabled") is True,
             server_ready_timeout_s=_number(ready),
+            aiperf=bool(_mapping(block.get("aiperf"), source)),
         )
 
     @property
@@ -114,9 +116,10 @@ class BenchmarkPoint:
         """Whether a test of this point runs no discarded warmup round before its measured one.
 
         An AgentX replay runs 600-3600 s, holds steady, and warms its own client inside the round, so a second round
-        on a freshly booted server only doubles the boot and the replay. A fixed-shape point keeps its warmup round.
+        on a freshly booted server only doubles the boot and the replay. AIPerf also warms inside its round; replaying
+        its measured random prompts would preload their entire prefixes. Other fixed points keep their warmup round.
         """
-        return self.agentx
+        return self.agentx or self.aiperf
 
     @property
     def sweeps_on_cold_servers(self) -> bool:
@@ -125,7 +128,7 @@ class BenchmarkPoint:
         An AgentX replay sends every level the same trace corpus with the same seed, so a level benched on a server
         another level warmed reads its prefix and KV cache, and is not comparable with a test that booted its own.
         """
-        return self.agentx
+        return self.agentx or self.aiperf
 
     @property
     def holds_accuracy_checks(self) -> bool:
@@ -134,7 +137,7 @@ class BenchmarkPoint:
         An AgentX test holds none for them: its short-prompt check is recorded as not held, and a long-context check it
         plans runs apart, bounded, after its measured round (``measure.local``), on that server or on a check server.
         """
-        return not self.agentx
+        return not (self.agentx or self.aiperf)
 
 
 def read_benchmark_point(path: Path) -> BenchmarkPoint:

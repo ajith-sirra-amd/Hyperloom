@@ -992,6 +992,11 @@ class ProfileExecutor(BenchmarkRunExecutor):
 
         return benchmark_config_path() or _default_profile_config()
 
+    def _attempt_extra_envs(self, params: dict[str, Any]) -> dict[str, Any]:
+        envs = super()._attempt_extra_envs(params)
+        envs["PROFILE"] = "1"
+        return envs
+
     def _inject_host_probe(self, config_path: Path, output_dir: Path) -> str:
         """Put the profile start-up shim on the materialized config's ``PYTHONPATH`` and arm the host probe.
 

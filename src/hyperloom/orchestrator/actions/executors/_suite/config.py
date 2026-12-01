@@ -102,6 +102,8 @@ from inference_suite.contracts import (
     WorkloadKind,
 )
 from inference_suite.frameworks import Framework, FrameworkKind, framework_facts
+from inference_suite.contracts.config import AiperfClient
+from inference_suite.golden import real_acceptance
 
 from ..gpu._gpu_pin import ROCR_AUTOFILL_ENV
 from ..workload._workload_envs import QUALITY_REF_ENVS
@@ -229,6 +231,7 @@ class _Point:
     envs: Mapping[str, str]
     timeout_sec: float
     boot_timeout_sec: float
+    aiperf: AiperfClient | None = None
 
     def text(self, name: str) -> str | None:
         value = self.envs.get(name, "").strip()
@@ -275,7 +278,15 @@ def _envs(bench: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _point_of(bench: Mapping[str, Any], timeout: float, boot: float) -> _Point:
-    return _Point(_framework(bench), str(bench.get("model") or "").strip(), _envs(bench), float(timeout), float(boot))
+    client = bench.get("aiperf")
+    return _Point(
+        _framework(bench),
+        str(bench.get("model") or "").strip(),
+        _envs(bench),
+        float(timeout),
+        float(boot),
+        None if client is None else AiperfClient.from_document(client),
+    )
 
 
 def _point(document: Mapping[str, object]) -> _Point:
@@ -413,6 +424,7 @@ def _fixed(point: _Point) -> FixedWorkload:
         tokenizer_mode=point.text(_TOKENIZER_MODE_ENV) or _CLIENT_TOKENIZER_MODE,
         trust_remote_code=point.flag(_CLIENT_TRUST_ENV, default=False),
         dataset=None if dataset is None else PromptDataset(dataset),
+        aiperf=point.aiperf,
     )
 
 
@@ -786,7 +798,7 @@ def suite_config(document: Mapping[str, object], base: BaseLaunch, settings: Rou
         workload=WorkloadKind.NONE if unloaded else WorkloadKind.FIXED,
         fixed=None if unloaded else _fixed(point),
         profile=ProfileConfig(enabled=False) if unloaded else _fixed_profile(bench, point),
-        eval=_eval(point, enabled=not boot_only and point.flag(ENV_RUN_EVAL, default=False)),
+        eval=_eval(point, enabled=not boot_only and point.aiperf is None and point.flag(ENV_RUN_EVAL, default=False)),
         telemetry=held.telemetry,
         lifecycle=held.lifecycle,
         deadlines=_deadlines(point, settings),
@@ -877,7 +889,7 @@ def check_server_config(document: Mapping[str, object], base: BaseLaunch, settin
     runs no workload and holds its server as ``settings.lifecycle`` says, for the check to ask.
 
     Raises:
-        ConfigError: When the point is not AgentX, does not run the session base, names another framework or topology
+        ConfigError: When the point is neither AgentX nor AIPerf, does not run the session base, names another framework or topology
             than ``base``, ``base`` has no golden layer (the measured server is then the check's own), or the
             session's rounds measure an external server.
     """
@@ -905,29 +917,43 @@ def check_server_config(document: Mapping[str, object], base: BaseLaunch, settin
     )
 
 
+def _aiperf_accuracy_server(point: _Point, base: BaseLaunch, settings: RoundSettings) -> ServerConfig:
+    """Keep the measured draft and source settings, with acceptance simulation removed for accuracy."""
+    user = _user_layer(point, base)
+    args, env = real_acceptance(user.args_add, user.env_set)
+    removed = set(user.env_set) - set(env)
+    user = replace(user, args_add=args, env_set=env, env_unset=tuple(sorted(set(user.env_unset) | removed)))
+    golden = GoldenUse.APPLY if base.golden_al is None else GoldenUse.REAL_ACCEPTANCE
+    return replace(_server(point, base, settings, None, user), golden=golden)
+
+
 def accuracy_config(
     document: Mapping[str, object], base: BaseLaunch, settings: RoundSettings, timeout_sec: float
 ) -> SuiteConfig:
-    """The D9 accuracy round of the AgentX point ``document``: its launch on ``base`` less the golden layer, eval only.
+    """The separate accuracy server: AgentX without its golden layer, or AIPerf with natural draft acceptance.
 
     The round owns its server, so a client-only session, whose server is someone else's, has no accuracy round.
     ``timeout_sec`` bounds the server's boot and the eval each.
 
     Raises:
-        ConfigError: When the point is not AgentX, does not run the session base, names another framework or topology
+        ConfigError: When the point is neither AgentX nor AIPerf, does not run the session base, names another framework or topology
             than ``base``, or the session's rounds measure an external server.
     """
     bench = _bench(document)
-    if not is_agentx(bench):
+    point = _point_of(bench, timeout_sec, timeout_sec)
+    if not is_agentx(bench) and point.aiperf is None:
         raise ConfigError("an accuracy round serves an AgentX point")
     if settings.server_url is not None:
         raise ConfigError("an accuracy round owns its server, and a client-only session's server is external")
-    point = _point_of(bench, timeout_sec, timeout_sec)
     point = replace(point, model=point.text(_MODEL_PATH_ENV) or point.model)
     _check_base(point, base)
-    server = _agentx_server(point, bench, base, settings)
+    if point.aiperf is not None:
+        server = _aiperf_accuracy_server(point, base, settings)
+    else:
+        server = _agentx_server(point, bench, base, settings)
+        server = replace(server, golden=GoldenUse.APPLY if base.golden_al is None else GoldenUse.EXCLUDE)
     return SuiteConfig(
-        server=replace(server, golden=GoldenUse.APPLY if base.golden_al is None else GoldenUse.EXCLUDE),
+        server=server,
         workload=WorkloadKind.NONE,
         eval=_eval(point, enabled=True),
         telemetry=settings.telemetry,

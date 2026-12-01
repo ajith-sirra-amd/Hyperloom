@@ -14,7 +14,8 @@ the round's :class:`MeasuredWindow`.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import os
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ from inference_suite.contracts.config import FixedWorkload, PromptDataset, Serve
 from inference_suite.contracts.launch import ClientInvocation
 from inference_suite.contracts.layout import RunLayout
 from inference_suite.contracts.report import FailedStep, FixedMetrics, ReportError
-from inference_suite.load import dataset_client, exit_stop, inherited_env, read_result
+from inference_suite.load import aiperf, dataset_client, exit_stop, inherited_env, read_result
 from inference_suite.runtime.phases import Phase, PhaseClock
 from inference_suite.runtime.process import spawn
 from inference_suite.runtime.server import Server
@@ -102,14 +103,20 @@ def warmup_pass(workload: FixedWorkload) -> ClientPass | None:
     return ClientPass(workload.warmup_seed, workload.num_warmups, None) if workload.num_warmups else None
 
 
-def fixed_client_env(tool: ClientTool) -> dict[str, str]:
+def fixed_client_env(tool: ClientTool, workload: FixedWorkload | None = None) -> dict[str, str]:
     """The env the client gets beyond what the round inherits; ``launch.json`` records it."""
-    return {"PYTHONPATH": tool.package_root}
+    return (
+        dict(aiperf.CLIENT_ENV)
+        if workload is not None and workload.aiperf is not None
+        else {"PYTHONPATH": tool.package_root}
+    )
 
 
 def dataset_refusal(workload: FixedWorkload) -> Stop | None:
     """Why the client cannot send ``workload``'s prompt dataset, if it cannot; the round asks before its server
     starts."""
+    if workload.aiperf is not None and not os.access(workload.aiperf.executable, os.X_OK):
+        return Stop(FailedStep.CONFIG_INVALID, f"AIPerf executable is not runnable: {workload.aiperf.executable}")
     dataset = workload.dataset
     if dataset is None:
         return None
@@ -124,6 +131,8 @@ def client_argv(
     tool: ClientTool, target: ClientTarget, workload: FixedWorkload, client_pass: ClientPass
 ) -> tuple[str, ...]:
     """The client argv for one pass: every load knob explicit."""
+    if workload.aiperf is not None:
+        return aiperf.client_argv(target, workload, client_pass)
     if workload.dataset is not None:
         return _dataset_argv(tool, target, workload, workload.dataset, client_pass)
     return _inferencex_argv(tool, target, workload, client_pass)
@@ -287,15 +296,24 @@ class FixedRound:
     window: MeasuredWindow | None = None
 
 
-def _run_pass(fixed_round: FixedRound, argv: tuple[str, ...], phase: Phase) -> tuple[int | None, Stop | None]:
+def _run_pass(fixed_round: FixedRound, client_pass: ClientPass, phase: Phase) -> tuple[int | None, Stop | None]:
     config = fixed_round.config
+    workload = _workload(config)
     layout = RunLayout(Path(config.paths.run_dir))
-    env = {**inherited_env(config.server), **fixed_client_env(fixed_round.tool)}
+    env = {**inherited_env(config.server), **fixed_client_env(fixed_round.tool, workload)}
+    target = _target(config.server, fixed_round.server.base_url)
+    argv = client_argv(fixed_round.tool, target, workload, client_pass)
     fixed_round.clock.mark(phase)
     child = spawn(argv, env, layout.client_stdout, layout.client_stderr)
     ended = wait_child(child, fixed_round.gate, OutputActivity(fixed_round.server, layout.client_stdout).check)
     returncode = None if isinstance(ended, Stop) else ended.returncode
-    return returncode, exit_stop(ended, _WHAT, layout.client_stderr)
+    stop = exit_stop(ended, _WHAT, layout.client_stderr)
+    if stop is None and workload.aiperf is not None:
+        try:
+            aiperf.save_result(client_pass.result, workload, client_pass.num_prompts)
+        except ReportError as exc:
+            stop = Stop(FailedStep.CLIENT_OUTPUT_MISSING, str(exc))
+    return returncode, stop
 
 
 def _workload(config: SuiteConfig) -> FixedWorkload:
@@ -308,15 +326,19 @@ def _target(server: ServerConfig, base_url: str) -> ClientTarget:
     return ClientTarget(base_url, server.model_path, server.served_model_name)
 
 
-def measured_invocation(config: SuiteConfig, tool: ClientTool, base_url: str) -> ClientInvocation:
-    """The measured pass as ``launch.json`` records it, before the round's server is up."""
+def _measured_pass(config: SuiteConfig) -> ClientPass:
     workload = _workload(config)
     profiled = config.profile.num_prompts if config.profile.enabled else None
     prompts = workload.num_prompts if profiled is None else profiled
-    measured = ClientPass(workload.seed, prompts, RunLayout(Path(config.paths.run_dir)).inferencex_result)
+    return ClientPass(workload.seed, prompts, RunLayout(Path(config.paths.run_dir)).inferencex_result)
+
+
+def measured_invocation(config: SuiteConfig, tool: ClientTool, base_url: str) -> ClientInvocation:
+    """The measured pass as ``launch.json`` records it, before the round's server is up."""
+    workload = _workload(config)
     return ClientInvocation(
-        argv=client_argv(tool, _target(config.server, base_url), workload, measured),
-        env=fixed_client_env(tool),
+        argv=client_argv(tool, _target(config.server, base_url), workload, _measured_pass(config)),
+        env=fixed_client_env(tool, workload),
         seed=workload.seed,
         warmup_seed=workload.warmup_seed,
     )
@@ -328,18 +350,18 @@ def run_fixed(fixed_round: FixedRound) -> FixedOutcome:
     workload = _workload(config)
     layout = RunLayout(Path(config.paths.run_dir))
     invocation = measured_invocation(config, fixed_round.tool, fixed_round.server.base_url)
-    measured_argv = invocation.argv
     warmup = warmup_pass(workload)
     if warmup is not None:
-        target = _target(config.server, fixed_round.server.base_url)
-        returncode, stop = _run_pass(fixed_round, client_argv(fixed_round.tool, target, workload, warmup), Phase.WARMUP)
+        if workload.aiperf is not None:
+            warmup = replace(warmup, result=layout.client_dir / "warmup.json")
+        returncode, stop = _run_pass(fixed_round, warmup, Phase.WARMUP)
         if stop is not None:
             return FixedOutcome(invocation, returncode, None, stop)
     window = fixed_round.window
     refused = None if window is None else window.open()
     if refused is not None:
         return FixedOutcome(invocation, None, None, refused)
-    returncode, stop = _run_pass(fixed_round, measured_argv, Phase.MEASURED)
+    returncode, stop = _run_pass(fixed_round, _measured_pass(config), Phase.MEASURED)
     fixed_round.clock.mark(Phase.FINISHED)
     if window is not None:
         window.close()

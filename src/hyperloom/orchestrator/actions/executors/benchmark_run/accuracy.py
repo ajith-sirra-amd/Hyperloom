@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hyperloom.common.agentx_workload import is_mlperf_backend
+from hyperloom.common.benchmark_config import BenchmarkPoint, configured_benchmark
 from hyperloom.common.perf_metric import agentx_active
 from hyperloom.inference_optimizer.trace.task_progress import heartbeat_while_output_flows
 from inference_suite.contracts import FailedStep
@@ -86,8 +87,9 @@ def _native_agentx(state: Any) -> bool:
 
 
 def accuracy_round_due(state: Any) -> bool:
-    """Whether the session ``state`` runs the D9 accuracy round: native AgentX outside MLPerf, and not opted out."""
-    return _native_agentx(state) and state.agentx_accuracy
+    """Whether the session needs its own accuracy server: AIPerf, or an enabled native AgentX accuracy round."""
+    point = BenchmarkPoint.from_block(configured_benchmark())
+    return point.aiperf or (_native_agentx(state) and state.agentx_accuracy)
 
 
 async def run_accuracy_round(request: AccuracyRound, *, session: Path) -> AccuracyRoundOutcome:

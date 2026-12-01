@@ -221,7 +221,33 @@ however it ends, completed, failed or cancelled, before or after its server is
 ready, so the run directory it leaves never holds the dataset. A `reuse` or `external` round, which boots no server, runs no prep and leaves the replay on aiperf's own dataset cache.
 
 A fixed round sends InferenceX's random prompts of `ISL` tokens, each answered to
-exactly `OSL` tokens. A point that sets `DATASET_PATH`, an absolute path to a JSONL
+exactly `OSL` tokens by default. To use an independently installed native AIPerf
+client, a benchmark point can instead carry:
+
+```yaml
+benchmark:
+  aiperf:
+    executable: /aa/.venv/bin/aiperf
+    prefix_length: 112896
+    prefix_count: 1
+    max_workers: 8
+    request_timeout_sec: 1200
+```
+
+Stage and pin that executable before launching the optimizer. The fixed workload
+still supplies total `ISL`, `OSL`, concurrency, counts and seeds; AIPerf's `--isl`
+is total input minus `prefix_length`. This mode requires random fixed lengths
+(`RANDOM_RANGE_RATIO=1`) and no `DATASET_PATH`. Each round sends its independent
+warmup once, then its measured pass once. Hyperloom's additional discarded
+benchmark round is omitted to avoid preloading the measured prompts into cache.
+Native exports remain under `client/warmup/` and `client/inferencex_result/`;
+validated metrics are also normalized into `client/inferencex_result.json`.
+Incomplete phases, request errors, missing requests or wrong lengths refuse a
+performance result. The baseline and promising source candidates get a separate
+accuracy server with simulated speculative acceptance removed and the draft
+retained. The serving measurement keeps the frozen speculative settings.
+
+A point that sets `DATASET_PATH`, an absolute path to a JSONL
 file whose lines each hold a `prompt` string or a `turns` list (the first turn is
 sent), sends those prompts instead through `inference_suite.load.dataset_client`:
 one user message each to `/v1/chat/completions`, rendered by the server's chat
@@ -494,4 +520,3 @@ export and every metric, so the count is read from its summary,
 `profile_export_aiperf.json`. A report of the first schema,
 `inference-suite-report/1`, still reads, with `context_overflow` `null`; a report
 of it or of `inference-suite-report/2` reads with `dataset_cache_hit` `null`.
-

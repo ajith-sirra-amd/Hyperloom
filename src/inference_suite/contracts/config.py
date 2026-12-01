@@ -363,6 +363,33 @@ class PromptDataset:
 
 
 @dataclass(frozen=True)
+class AiperfClient:
+    """An installed native AIPerf executable and its deterministic random-prefix workload controls."""
+
+    executable: str
+    prefix_length: int
+    prefix_count: int
+    max_workers: int
+    request_timeout_sec: int
+
+    def __post_init__(self) -> None:
+        _FIELDS.text(self.executable, "the AIPerf executable")
+        if not PurePosixPath(self.executable).is_absolute():
+            raise ConfigError("the AIPerf executable must be an absolute path")
+        _FIELDS.integer(self.prefix_length, "the AIPerf prefix length", minimum=0)
+        for name in ("prefix_count", "max_workers", "request_timeout_sec"):
+            _FIELDS.integer(getattr(self, name), f"the AIPerf {name}", minimum=1)
+
+    def to_document(self) -> dict[str, object]:
+        return {name: getattr(self, name) for name in field_names(type(self))}
+
+    @classmethod
+    def from_document(cls, document: object) -> AiperfClient:
+        fields = _FIELDS.known(document, field_names(cls), "the AIPerf client")
+        return cls(**{name: fields.get(name) for name in field_names(cls)})
+
+
+@dataclass(frozen=True)
 class FixedWorkload:
     """A fixed-shape load; every client knob is explicit so two arms run the same requests.
 
@@ -381,6 +408,7 @@ class FixedWorkload:
     tokenizer_mode: str
     trust_remote_code: bool
     dataset: PromptDataset | None = None
+    aiperf: AiperfClient | None = None
 
     def __post_init__(self) -> None:
         for name in ("concurrency", "isl", "osl", "num_prompts"):
@@ -392,20 +420,34 @@ class FixedWorkload:
         _FIELDS.boolean(self.trust_remote_code, "the fixed trust_remote_code")
         if self.dataset is not None and not isinstance(self.dataset, PromptDataset):
             raise ConfigError(f"the fixed dataset must be a PromptDataset, got {self.dataset!r}")
+        if self.aiperf is not None:
+            if not isinstance(self.aiperf, AiperfClient):
+                raise ConfigError("the fixed aiperf must be an AiperfClient")
+            if self.dataset is not None or self.random_range_ratio != 1:
+                raise ConfigError("AIPerf fixed load requires random data with random_range_ratio=1")
+            if self.aiperf.prefix_length >= self.isl:
+                raise ConfigError("the AIPerf prefix must be shorter than total ISL")
 
     def to_document(self) -> dict[str, object]:
         """The workload's document; a random workload's has no ``dataset`` key, as configs written before it had."""
-        document = {key: getattr(self, key) for key in _FIXED_KEYS if key != "dataset"}
-        if self.dataset is not None:
-            document["dataset"] = self.dataset.to_document()
+        document = {key: getattr(self, key) for key in _FIXED_KEYS if key not in ("dataset", "aiperf")}
+        for key in ("dataset", "aiperf"):
+            value = getattr(self, key)
+            if value is not None:
+                document[key] = value.to_document()
         return document
 
     @classmethod
     def from_document(cls, document: object) -> FixedWorkload:
         fields = _FIELDS.known(document, _FIXED_KEYS, "the fixed workload")
         dataset = fields.get("dataset")
-        values = {key: fields.get(key) for key in _FIXED_KEYS if key != "dataset"}
-        return cls(**values, dataset=None if dataset is None else PromptDataset.from_document(dataset))
+        aiperf = fields.get("aiperf")
+        values = {key: fields.get(key) for key in _FIXED_KEYS if key not in ("dataset", "aiperf")}
+        return cls(
+            **values,
+            dataset=None if dataset is None else PromptDataset.from_document(dataset),
+            aiperf=None if aiperf is None else AiperfClient.from_document(aiperf),
+        )
 
 
 _FIXED_KEYS = field_names(FixedWorkload)
@@ -922,6 +964,7 @@ __all__ = [
     "DEFAULT_PRE_READY_SILENCE_SEC",
     "PRE_READY_BUSY_SILENCE_SEC",
     "AgentxWorkload",
+    "AiperfClient",
     "BaseRef",
     "ConfigError",
     "Deadlines",
