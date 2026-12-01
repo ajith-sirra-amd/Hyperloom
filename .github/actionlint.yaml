@@ -5,6 +5,7 @@
 # Used by ci-e2e.yml.
 self-hosted-runner:
   labels:
+    - hyperloom-mi355x
     - Hyperloom-e2e-ci
     # ci-e2e.yml's `runs-on` is an expression now, so actionlint cannot see the label
     # it resolves to. Declared anyway: this is the only place in the repo that records

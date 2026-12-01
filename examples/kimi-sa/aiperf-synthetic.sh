@@ -27,4 +27,10 @@ printf '%q ' "${common[@]}"
 printf '\n'
 # Separate seeds prevent complete warmup prompts from recurring in measurement.
 "${common[@]}" --random-seed 1 --request-count 64 --artifact-dir /work/results/warmup
-"${common[@]}" --random-seed 0 --request-count 320 --artifact-dir /work/results/measured
+measured=("${common[@]}" --random-seed 0 --request-count 320 --artifact-dir /work/results/measured)
+if [[ ${PROFILE:-0} == 1 ]]; then
+    python3 /scripts/profile_capture.py --results /work/results --delay 120 --seconds 30 -- "${measured[@]}"
+    python3 /scripts/profile_report.py /work/results
+else
+    "${measured[@]}"
+fi

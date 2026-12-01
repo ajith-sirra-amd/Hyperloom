@@ -28,6 +28,16 @@ maximum sequences 48 completed all 1280 requests without errors; the 128-sequenc
 variant is pending validation. The original C48 Hyperloom optimization plan below is retained for
 subsequent work. [aa-client.md](aa-client.md) records the gated agentic alternative.
 
+For a separate diagnostic pass, also set workflow input `profile_synthetic=true`.
+It preserves the client workload and server settings and adds native vLLM Torch
+profiling: 120 seconds after the measured-phase marker, capture 30 seconds, then
+wait for worker export. The controller checks generated-token progress first.
+All eight traces must parse, cover devices 0–7, lie within measured sending,
+and share at least 20 seconds of GPU activity extent. The result includes
+`top-10-kernels.json`, `all-kernels.csv`, worker validation, and installed-source
+hashes. Profile timings are diagnostic and do not replace the unprofiled baseline.
+Shapes, stacks, and memory tracing are disabled in this initial timing pass.
+
 Status: synthetic GPU execution is validated; Hyperloom integration is
 not yet validated. `reference.sh` defaults to the SA maximum sequences 48 and contains one server launch for
 Hyperloom's `--reference-script` parser. It does not run the benchmark client,

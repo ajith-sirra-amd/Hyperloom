@@ -22,6 +22,10 @@ on:
         description: Run SA server with AA aiperf random-prefix data at C64
         default: false
         type: boolean
+      profile_synthetic:
+        description: Capture and validate native worker traces during the synthetic measurement
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -68,10 +72,34 @@ jobs:
         run: |
           set -euo pipefail
           bash examples/kimi-sa/aa-v2-prepare.sh 2>&1 | tee "$RUNNER_TEMP/kimi-aa-v2-prepare.txt"
+      - name: Inspect Hyperloom credentials without exposing values
+        if: inputs.profile_synthetic
+        env:
+          SECRET_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SECRET_OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL || vars.OPENAI_BASE_URL }}
+          SECRET_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SECRET_ANTHROPIC_AUTH_TOKEN: ${{ secrets.ANTHROPIC_AUTH_TOKEN }}
+          SECRET_ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL || vars.ANTHROPIC_BASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          keys = ('OPENAI_API_KEY', 'OPENAI_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL')
+          result = {
+              'runner_environment': {key: bool(os.environ.get(key)) for key in keys},
+              'repository_secrets': {key: bool(os.environ.get('SECRET_' + key)) for key in keys},
+              'environment_files': [str(p) for p in (Path.cwd() / '.env', Path.home() / '.config/hyperloom/.env') if p.is_file()],
+          }
+          output = Path(os.environ['RUNNER_TEMP']) / ('kimi-synthetic-' + os.environ['GITHUB_RUN_ID']) / 'results'
+          output.mkdir(parents=True, exist_ok=True)
+          (output / 'optimizer-prerequisites.json').write_text(json.dumps(result, indent=2) + '\n')
+          print(json.dumps(result, indent=2))
+          PY
       - name: Run SA server with the AA synthetic client
         if: inputs.run_synthetic
         env:
           MODEL_ROOT: ${{ inputs.model_root || '/share_nfs/models' }}
+          PROFILE: ${{ inputs.profile_synthetic && '1' || '0' }}
         run: |
           set -euo pipefail
           bash examples/kimi-sa/synthetic-run.sh 2>&1 | tee "$RUNNER_TEMP/kimi-synthetic-run.txt"
@@ -89,4 +117,20 @@ jobs:
             ${{ runner.temp }}/kimi-aa-v2-prepare.txt
             ${{ runner.temp }}/kimi-synthetic-run.txt
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/
+          if-no-files-found: warn
+      - name: Save compact benchmark and profile results
+        if: ${{ always() && inputs.run_synthetic }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: kimi-summary-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/*-validation.json
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/profile-*.json
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/optimizer-prerequisites.json
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/top-10-kernels.json
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/all-kernels.csv
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/measured/profile_export_aiperf.json
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/measured/server_metrics_export.json
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/measured/logs/aiperf.log
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/server.log
           if-no-files-found: warn

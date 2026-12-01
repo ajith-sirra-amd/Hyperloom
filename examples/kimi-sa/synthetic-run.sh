@@ -10,7 +10,7 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 work_dir="${RUNNER_TEMP:?}/kimi-synthetic-${GITHUB_RUN_ID:?}"
 server_name="kimi-sa-server-${GITHUB_RUN_ID}"
 client_name="kimi-sa-client-${GITHUB_RUN_ID}"
-mkdir -p "$work_dir/results" "$work_dir/model-check"
+mkdir -p "$work_dir/results/profiles/torch" "$work_dir/model-check"
 
 cleanup() {
     code=$?
@@ -54,16 +54,23 @@ client_args=(
     --env UV_CACHE_DIR=/work/uv-cache --env UV_PYTHON_INSTALL_DIR=/work/python
     --env HF_HOME=/work/hf-cache --env XDG_CACHE_HOME=/work/cache
     --env PYTHONUNBUFFERED=1 --env AIPERF_WORKER_SESSION_CACHE_MAX_ENTRIES=64
+    --env PROFILE="${PROFILE:-0}" --env TZ=UTC
     --mount "type=bind,src=$work_dir,dst=/work" "${mounts[@]}"
     --workdir /work/client --entrypoint /bin/bash
 )
 timeout 900s docker run --rm --name "$client_name" "${client_args[@]}" "$sa_image" -c \
     'uv sync --locked --no-dev --python 3.12 --default-index https://pypi.org/simple && uv run --no-sync aiperf profile --help > /work/results/client-help.txt && uv run --no-sync python /scripts/check-token-lengths.py generate /work/check-prompts.json && /opt/runtime-venv/bin/python3 /scripts/check-token-lengths.py check /work/check-prompts.json' \
     2>&1 | tee "$work_dir/results/client-setup.log"
+if [[ ${PROFILE:-0} == 1 ]]; then
+    docker run --rm --name "$client_name" --network none "${client_args[@]}" "$sa_image" \
+        -c '/opt/runtime-venv/bin/python3 /scripts/profile_capabilities.py /work/results'
+fi
 printf 'Client ready. Starting the pinned SA server; outer readiness deadline is 45 minutes.\n'
 docker run -d --name "$server_name" --device /dev/kfd --device /dev/dri \
     --ipc=host --security-opt seccomp=unconfined --ulimit memlock=-1:-1 \
-    --env MAX_NUM_SEQS=128 "${mounts[@]}" --entrypoint /bin/bash "$sa_image" /scripts/reference.sh
+    --env MAX_NUM_SEQS=128 --env PROFILE="${PROFILE:-0}" \
+    --mount "type=bind,src=$work_dir/results/profiles/torch,dst=/profiles" \
+    "${mounts[@]}" --entrypoint /bin/bash "$sa_image" /scripts/reference.sh
 docker logs -f "$server_name" 2>&1 &
 log_pid=$!
 deadline=$((SECONDS + 2700))
