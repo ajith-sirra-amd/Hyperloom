@@ -39,6 +39,10 @@ on:
         description: Inspect retained host failure events for a previous run; no GPU workload
         default: ''
         type: string
+      stop_container:
+        description: Kill one confirmed Kimi container by its full Docker ID and check GPU memory
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -57,14 +61,22 @@ jobs:
           persist-credentials: false
           sparse-checkout: examples/kimi-sa
       - name: Inspect hardware, models and AA prerequisites
-        if: ${{ !inputs.prepare_aa_v2 && !inputs.run_synthetic && !inputs.diagnose_run && !inputs.probe_profiler }}
+        if: ${{ !inputs.prepare_aa_v2 && !inputs.run_synthetic && !inputs.diagnose_run && !inputs.probe_profiler && !inputs.stop_container }}
         env:
           MODEL_ROOT: ${{ inputs.model_root || '/share_nfs/models' }}
         run: |
           set -euo pipefail
           bash examples/kimi-sa/preflight.sh 2>&1 | tee "$RUNNER_TEMP/kimi-sa-preflight.txt"
+      - name: Stop the confirmed Kimi container and inspect GPU memory
+        if: inputs.stop_container
+        timeout-minutes: 5
+        env:
+          STOP_CONTAINER: ${{ inputs.stop_container }}
+        run: |
+          set -euo pipefail
+          bash examples/kimi-sa/stop-container.sh 2>&1 | tee "$RUNNER_TEMP/kimi-sa-cleanup.txt"
       - name: Inspect previous failure events
-        if: inputs.diagnose_run
+        if: ${{ always() && inputs.diagnose_run }}
         env:
           DIAGNOSE_RUN: ${{ inputs.diagnose_run }}
         run: |
@@ -214,6 +226,7 @@ jobs:
           name: kimi-sa-preflight-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/kimi-sa-preflight.txt
+            ${{ runner.temp }}/kimi-sa-cleanup.txt
             ${{ runner.temp }}/kimi-sa-image.txt
             ${{ runner.temp }}/kimi-aa-v2-prepare.txt
             ${{ runner.temp }}/kimi-synthetic-run.txt
