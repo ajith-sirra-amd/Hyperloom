@@ -18,6 +18,13 @@ Operator request, verbatim:
 
 > It may cross check PR's if the proposed work is already a duplicated work.
 
+> If new optimization needs the some work that match existing PR's, in that case, it can use existing work
+
+The latest clarification permits existing PR work as a necessary dependency
+for a distinct original optimization. Attribute and validate that dependency
+separately; the new contribution and its incremental performance must remain
+identifiable. This exception governs the earlier restriction on using PRs.
+
 Optimize the fixed-length Kimi-K3.1 workload on eight MI355X GPUs through
 original GPU kernel changes in vLLM or AITER. Review and improve the existing
 served kernel implementations; originality concerns the new contribution, not
@@ -70,18 +77,31 @@ and the served code, and record that hypothesis before the duplicate check.
 Use measured shapes, precision and execution dependencies to decide whether
 fusion, memory access/layout, tiling, synchronization or redundant work is
 worth changing. A kernel family name alone is not enough evidence.
-Do not harvest, apply, cherry-pick, re-author or repackage
-someone else's upstream PR as this session's optimization. Do not import a
-previous optimization recipe or present a flag-only change as original source
-work.
+Do not re-author, repackage or present someone else's upstream PR as this
+session's original optimization. An existing PR may be applied or adapted
+when it is needed to enable the proposed new work. Explain that dependency
+before applying it, and keep it separate from the original patch. Do not
+import unrelated optimization recipes or present flag-only tuning as the
+original contribution.
 
-Use upstream searches only as a focused duplicate/overlap check for the concrete
-mechanism. Check relevant open, merged and closed work in vLLM, AITER and
+Use upstream searches for focused duplicate/overlap and prerequisite checks
+for the concrete mechanism. Check relevant open, merged and closed work in vLLM, AITER and
 seungrokj/mum where accessible. If the same mechanism already exists, record
-the evidence, drop that candidate and choose another hotspot or a distinct
-unaddressed mechanism. An incomplete search must be reported as incomplete;
+the evidence and drop the claim that it is a new contribution. It may still
+serve as a dependency for a distinct, justified improvement; otherwise choose
+another candidate. An incomplete search must be reported as incomplete;
 absence of a match does not prove universal novelty. Cite related work and
 explain any distinct contribution.
+
+For each reused prerequisite, record the repository, PR URL, author, exact
+commit, upstream status, required behavior and any adaptations. Check whether
+the pinned image already includes it before applying anything. Preserve its
+license and attribution. Submit dependency changes and the original kernel
+change separately through the normal integration path. Retain three measured
+states when a new dependency is needed: the original baseline, the baseline
+with the dependency, and the dependency plus the new optimization. Attribute
+the new optimization's uplift only to the last comparison; report the combined
+stack's uplift separately. Validate correctness at each step.
 
 Author one focused source patch per mechanism in the assigned worktree and
 return it through the specialist deliverable contract for integrate_patch.
@@ -109,5 +129,6 @@ Prepare a separate upstream-ready patch and PR description for each validated
 mechanism, targeting vllm-project/vllm or ROCm/aiter according to source ownership.
 Include hardware/build/workload, input and output throughput,
 latency, correctness and the duplicate-check coverage. The operator will review
-and raise the PR. If no original improvement survives validation, report that
+and raise the PR. Include required upstream PRs and base commits so the new
+patch contains only the original contribution. If no original improvement survives validation, report that
 outcome without substituting an existing PR or overstating an unmeasured gain.

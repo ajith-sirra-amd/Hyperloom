@@ -145,9 +145,11 @@ cache reuse and speculative acceptance prevent a matched-workload uplift claim.
 ## Original source work
 
 The operator selected **profile -> source review -> original patch -> measured
-validation**. Upstream PRs are used only to detect duplicates or overlap for a
-specific proposed mechanism. An existing solution is recorded and that candidate
-is dropped; its PR is not applied or repackaged as this session's work.
+validation**. Upstream PRs are checked for overlap and prerequisites after a
+concrete proposal is formed. Existing PR work may be used when it is a necessary
+dependency for a distinct new optimization. Credit its authors and pin its
+commit; keep the dependency and original patch separate. A duplicated mechanism
+does not become this session's original contribution.
 
 Use the existing custom-specialist-only mode with [original-work.md](original-work.md).
 Append these controls to the eventual fixed-length `hyperloom optimize` launch:
@@ -155,7 +157,7 @@ Append these controls to the eventual fixed-length `hyperloom optimize` launch:
 ```bash
 --extra-env HYPERLOOM_CUSTOM_SPECIALIST_ONLY=1 \
 --custom-specialist-prompt-file /workspace/Hyperloom/examples/kimi-sa/original-work.md \
---custom-specialist-description 'Original Kimi source optimizations from validated profiles' \
+--custom-specialist-description 'Original vLLM and AITER kernel optimizations from validated Kimi profiles' \
 --enable-roofline --degraded-pr --degraded-kb --no-research-scout \
 --primatune-mode off --enablement off --no-kernel --no-enable-conc-sweep
 ```
@@ -169,14 +171,23 @@ profile analysis enabled while disabling PR Monitor, imported KB recipes,
 general research/predictor proposals, baseline self-healing and the automatic
 concurrency sweep. `--no-kernel` keeps the separate autonomous GEAK/KernelForge
 phase out of this first session: custom-only mode does not constrain that phase.
-The specialist can still author kernel-source changes in its assigned trees.
+The custom specialist's primary task is to author original GPU kernel changes
+in its assigned vLLM/AITER trees, with dispatch or layout changes when needed
+for those kernels. `--no-kernel` disables the separate GEAK/KernelForge phase;
+it does not restrict the custom specialist to host code. Each candidate needs
+kernel correctness and latency evidence, proof that serving loads the changed
+implementation, and matching unprofiled serving measurements. Deliver separate
+patches and PR descriptions for vLLM or AITER; the operator raises the PRs.
 This uses existing controls; no new Hyperloom runtime switches were introduced.
 
 The prompt directs source-only work with the SA serving settings fixed. These
 instructions guide the authoring agent; they do not mechanically prove novelty.
 Review each patch's provenance, final launch and evidence before accepting it
-as original work suitable for a new PR. A focused duplicate check remains
-read-only and does not enqueue upstream patches for measurement.
+as original work suitable for a new PR. Broad PR discovery remains disabled;
+the specialist may submit a specifically justified dependency through the
+normal integration path. Compare the original baseline, dependency alone,
+and dependency plus the original change, attributing the new contribution's
+gain to the last comparison.
 
 ## Optimization decisions after profiling
 
@@ -190,7 +201,8 @@ read-only and does not enqueue upstream patches for measurement.
 
 Before implementing a candidate, check relevant open and closed PRs in vLLM,
 AITER and `seungrokj/mum` for that mechanism, and check whether the pinned image
-already contains it. Skip duplicates rather than adopting their patches.
+already contains it. Drop duplicate novelty claims; reuse matching work only
+as an attributed prerequisite for a distinct improvement.
 The merged [vLLM #63116](https://github.com/vllm-project/vllm/pull/63116) fixes
 decode MLA metadata allocation for a Kimi/DSpark case. Its dummy-weight startup
 validation does not prove throughput improvement or explain this run's startup.
