@@ -106,18 +106,6 @@ jobs:
       - name: Stop this run's containers
         if: ${{ always() && inputs.run_synthetic }}
         run: docker rm -f "kimi-sa-client-$GITHUB_RUN_ID" "kimi-sa-server-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
-      - name: Save preflight evidence
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: kimi-sa-preflight-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/kimi-sa-preflight.txt
-            ${{ runner.temp }}/kimi-sa-image.txt
-            ${{ runner.temp }}/kimi-aa-v2-prepare.txt
-            ${{ runner.temp }}/kimi-synthetic-run.txt
-            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/
-          if-no-files-found: warn
       - name: Save compact benchmark and profile results
         if: ${{ always() && inputs.run_synthetic }}
         uses: actions/upload-artifact@v6
@@ -129,8 +117,25 @@ jobs:
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/optimizer-prerequisites.json
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/top-10-kernels.json
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/all-kernels.csv
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/served-source.tar.gz
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/reference.sh
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/aiperf-synthetic.sh
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/image.json
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/gpus-before.json
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/measured/profile_export_aiperf.json
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/measured/server_metrics_export.json
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/measured/logs/aiperf.log
             ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/server.log
+          if-no-files-found: warn
+      - name: Save preflight evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: kimi-sa-preflight-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/kimi-sa-preflight.txt
+            ${{ runner.temp }}/kimi-sa-image.txt
+            ${{ runner.temp }}/kimi-aa-v2-prepare.txt
+            ${{ runner.temp }}/kimi-synthetic-run.txt
+            ${{ runner.temp }}/kimi-synthetic-${{ github.run_id }}/results/
           if-no-files-found: warn
